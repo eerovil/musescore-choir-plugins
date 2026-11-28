@@ -239,7 +239,8 @@ moves a notehead by two semitones or more, is the kind that has gone wrong (#517
 the bar at 600 dpi first, as `reading-a-scanned-score.md` says. Swapping the scan's notes
 between voices and fixing an accidental were never wrong in the audit.
 `scripts/pitch_only_bar_fixes.py` lists the pitch-only `bar` fixes and
-`scripts/bar_fix_signals.py --tsv` marks the ones that invent a pitch.
+`scripts/bar_fix_signals.py --tsv` marks the ones that invent a pitch (`invented`) and
+move a note two semitones or more (`leap`).
 Before reporting that a part sounds an octave off, check the staff's clef (treble-8 or
 plain treble) and the pitches stored in the score: a tenor line in treble-8 sounds an
 octave below what it looks like, so it is usually right.

@@ -11,6 +11,7 @@ Starts from the list `pitch_only_bar_fixes.py` makes and adds, per changed note:
 - marked:   homr marked the bar as unsure (a red mark) in `scanned.mscx`
 - unmark:   fixes.json answers a red mark on the bar
 - invented: a new pitch is nowhere in what the scan read on that printed staff then
+- leap:     a note moves by two semitones or more (not an accidental)
 - pair:     a `bar` fix on another part of the same printed staff and bar (a swap)
 
     .venv/bin/python scripts/bar_fix_signals.py [songs_dir] [--tsv]
@@ -44,8 +45,16 @@ def _dur(el, ratio):
     return d * ratio
 
 
-def bar_events(root, staff, measure):
-    """[(onset, end, [pitches])] for the chords of one staff's bar, every voice."""
+GRACE = {"acciaccatura", "appoggiatura", "grace4", "grace16", "grace32", "grace8after",
+         "grace16after", "grace32after"}
+
+
+def bar_events(root, staff, measure, first_voice=False):
+    """[(onset, end, [pitches])] for the chords of one staff's bar, every voice.
+
+    `first_voice` reads only the first voice, the one a fix's `from` and `to` index.
+    A grace chord takes no time: it is listed, starting and ending where it stands.
+    """
     staves = [s for s in root.findall(".//Score/Staff") if s.get("id") == str(staff)]
     if not staves:
         return []
@@ -55,6 +64,8 @@ def bar_events(root, staff, measure):
     out = []
     bar = bars[measure - 1]
     voices = bar.findall("voice") or [bar]
+    if first_voice:
+        voices = voices[:1]
     for voice in voices:
         t, ratio, tuplets = F(0), F(1), {}
         for el in voice:
@@ -68,7 +79,7 @@ def bar_events(root, staff, measure):
                 t += F(el.findtext("fractions") or "0")
             elif el.tag in ("Chord", "Rest"):
                 r = tuplets.get(el.findtext("Tuplet"), ratio)
-                d = _dur(el, r)
+                d = F(0) if any(c.tag in GRACE for c in el) else _dur(el, r)
                 if el.tag == "Chord":
                     out.append((t, t + d, [int(n.findtext("pitch")) for n in el.findall("Note")]))
                 t += d
@@ -108,7 +119,7 @@ def _printed(root, staff, measure):
 
 def _load(path):
     try:
-        return etree.parse(path).getroot()
+        return etree.parse(path, etree.XMLParser(huge_tree=True)).getroot()
     except (OSError, etree.XMLSyntaxError):
         return None
 
@@ -127,7 +138,7 @@ def signals(songs_dir):
         st, m = e["staff"], e["measure"]
         to = [t["pitches"][0] for t in e["to"]]
         sib = [s for s in (_siblings(cleaned, st, m) if cleaned is not None else []) if s != st]
-        own = bar_events(cleaned, st, m) if cleaned is not None else []
+        own = bar_events(cleaned, st, m, first_voice=True) if cleaned is not None else []
         sib_ev = [ev for s in sib for ev in bar_events(cleaned, s, m)]
         r["lower"] = bool(sib) and st > min(sib)
         r["shared"] = bool(sib)
@@ -168,12 +179,13 @@ def signals(songs_dir):
         known = [p["in_scan"] for p in per]
         # invented: some new pitch is nowhere in what the scan read for that staff then
         r["invented"] = None if None in known else not all(known)
+        r["leap"] = any(abs(new - old) >= 2 for _, old, new in r["changed"])
         r["pair"] = any(f.get("kind") == "bar" and f.get("measure") == m
                         and f.get("staff") in sib for f in fixes)
     return rows
 
 
-COLS = ["invented", "pair", "repeat", "why_chord", "lower", "shared", "sib_new", "sib_old", "marked", "unmark"]
+COLS = ["invented", "leap", "pair", "repeat", "why_chord", "lower", "shared", "sib_new", "sib_old", "marked", "unmark"]
 
 
 def main(argv):

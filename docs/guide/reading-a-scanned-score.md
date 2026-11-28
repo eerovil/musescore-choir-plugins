@@ -79,4 +79,5 @@ semitones from where homr put it, after reading a 300 dpi crop by eye. Before su
 
 Moving the scan's own notes between voices and fixing an accidental were never wrong in
 the audit. `scripts/bar_fix_signals.py --tsv` lists every pitch-only `bar` fix and marks
-the ones that invent a pitch (`invented` column).
+the ones that invent a pitch (`invented`) and the ones that move a note two semitones or
+more (`leap`); the risky kind has both.

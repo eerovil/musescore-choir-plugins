@@ -29,10 +29,17 @@ def test_pitch_only_change_is_listed():
     assert pitch_only_bar_fixes.pitch_only(entry) == [(2, 55, 58)]
 
 
-def test_dots_and_tuplet_brackets_keep_their_place():
-    entry = bar(["[tuplet", "eighth.:60", "16th:62", "tuplet]"],
-                [note("note_8.", 60), note("note_16", 64)])
+def test_dots_keep_their_place():
+    entry = bar(["eighth.:60", "16th:62"], [note("note_8.", 60), note("note_16", 64)])
     assert pitch_only_bar_fixes.pitch_only(entry) == [(1, 62, 64)]
+
+
+def test_triplet_lengths_use_homrs_denominator():
+    entry = bar(["[tuplet", "eighth:55", "eighth:58", "eighth:55", "tuplet]", "quarter:60"],
+                [note("note_12", 55), note("note_12", 58), note("note_12", 62),
+                 note("note_4", 60)])
+    assert pitch_only_bar_fixes.pitch_only(entry) == [(2, 55, 62)]
+    assert pitch_only_bar_fixes.pitch_only(bar(["128th:60"], [note("note_128", 62)])) == [(0, 60, 62)]
 
 
 def test_rest_chord_rhythm_or_no_change_is_not_listed():
@@ -59,14 +66,18 @@ def test_collect_reads_every_song(tmp_path):
 
 
 def score(*staves):
-    """A score with one bar per staff: each staff a list of voices of (type, pitch)."""
+    """A score with one bar per staff: each staff a list of voices of (type, pitch).
+
+    A type of "grace" writes a 16th acciaccatura."""
     xml = ["<museScore><Score>"]
     for sid, voices in staves:
         xml.append(f'<Staff id="{sid}"><Measure>')
         for voice in voices:
             xml.append("<voice>")
             for kind, pitch in voice:
-                xml.append(f"<Chord><durationType>{kind}</durationType>"
+                grace = "<acciaccatura/>" if kind == "grace" else ""
+                kind = "16th" if kind == "grace" else kind
+                xml.append(f"<Chord>{grace}<durationType>{kind}</durationType>"
                            f"<Note><pitch>{pitch}</pitch></Note></Chord>")
             xml.append("</voice>")
         xml.append("</Measure></Staff>")
@@ -80,6 +91,8 @@ def test_bar_events_reads_every_voice_on_its_clock():
         (F(0), F(1, 2), [62]), (F(1, 2), F(1), [64]),
         (F(0), F(1, 4), [55]), (F(1, 4), F(1, 2), [57]),
     ]
+    assert bar_fix_signals.bar_events(root, 1, 1, first_voice=True) == [
+        (F(0), F(1, 2), [62]), (F(1, 2), F(1), [64])]
     assert bar_fix_signals.bar_events(root, 1, 2) == []
     assert bar_fix_signals.bar_events(root, 9, 1) == []
 
@@ -87,3 +100,10 @@ def test_bar_events_reads_every_voice_on_its_clock():
 def test_read_at_is_what_sounds_meanwhile():
     events = [(F(0), F(1, 2), [62]), (F(1, 2), F(1), [64]), (F(0), F(1), [55])]
     assert bar_fix_signals._read_at(events, (F(1, 2), F(1), [60])) == {64, 55}
+
+
+def test_grace_chord_takes_no_time():
+    root = score((1, [[("grace", 60), ("quarter", 62), ("quarter", 64), ("half", 65)]]))
+    assert bar_fix_signals.bar_events(root, 1, 1) == [
+        (F(0), F(0), [60]), (F(0), F(1, 4), [62]), (F(1, 4), F(1, 2), [64]),
+        (F(1, 2), F(1), [65])]

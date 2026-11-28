@@ -14,10 +14,13 @@ import os
 import sys
 
 LENGTHS = {"long": "0", "whole": "1", "half": "2", "quarter": "4", "eighth": "8",
-           "16th": "16", "32nd": "32", "64th": "64"}
+           "16th": "16", "32nd": "32", "64th": "64", "128th": "128", "256th": "256"}
+# inside a triplet bracket `to` writes homr's denominator: a triplet eighth is note_12
+TRIPLET = {"half": "3", "quarter": "6", "eighth": "12", "16th": "24", "32nd": "48",
+           "64th": "96"}
 
 
-def _note_token(tok):
+def _note_token(tok, triplet=False):
     """(value, pitch) for a single-note `from` token, else None."""
     if tok in ("[tuplet", "tuplet]") or ":" not in tok:
         return "bracket"
@@ -25,18 +28,21 @@ def _note_token(tok):
     if pitch == "R" or "+" in pitch:
         return None
     base = length.rstrip(".")
-    if base not in LENGTHS:
+    table = TRIPLET if triplet else LENGTHS
+    if base not in table:
         return None
-    return "note_" + LENGTHS[base] + length[len(base):], int(pitch)
+    return "note_" + table[base] + length[len(base):], int(pitch)
 
 
 def pitch_only(entry):
     """List of (index, from pitch, to pitch) changed, or None if not that shape."""
     if entry.get("kind") != "bar":
         return None
-    notes = []
+    notes, triplet = [], False
     for tok in entry.get("from") or []:
-        n = _note_token(tok)
+        if tok in ("[tuplet", "tuplet]"):
+            triplet = tok == "[tuplet"
+        n = _note_token(tok, triplet)
         if n is None:
             return None
         if n != "bracket":
