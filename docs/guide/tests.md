@@ -344,6 +344,9 @@ Key test modules:
   refusal (no reason, a span past the bar, a slur already there) writes neither. The
   third is the browser: the bar shown as its own notes, the cost said before the
   write, the warning when lyrics are already imported, and that it fits a phone.
+- `test_bar_fix_audit.py` — added for #517: which `bar` fixes count as pitch-only
+  (dots and tuplet brackets kept; a rest, chord, rhythm change or no change left out),
+  the listing over a folder of songs, and reading the scan's notes across voices.
 - `test_rhythm_fix.py` / `src/song_app/tests/test_bar_readings.py` /
   `test_reading_picker_ui.py` — added for #269. The first pins the `rhythm` fix on
   Legenda bar 25's bass: the picked lengths and triplet brackets, pitches and lyrics
