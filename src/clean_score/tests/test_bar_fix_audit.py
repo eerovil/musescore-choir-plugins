@@ -107,3 +107,36 @@ def test_grace_chord_takes_no_time():
     assert bar_fix_signals.bar_events(root, 1, 1) == [
         (F(0), F(0), [60]), (F(0), F(1, 4), [62]), (F(1, 4), F(1, 2), [64]),
         (F(1, 2), F(1), [65])]
+
+
+def test_shortest_lengths_take_time():
+    root = score((1, [[("128th", 60), ("256th", 62)]]))
+    assert bar_fix_signals.bar_events(root, 1, 1) == [
+        (F(0), F(1, 128), [60]), (F(1, 128), F(3, 256), [62])]
+
+
+def test_grace_chord_is_read_at_its_instant():
+    events = [(F(0), F(0), [60]), (F(0), F(1, 4), [62]), (F(1, 4), F(1, 2), [64])]
+    assert bar_fix_signals._read_at(events, (F(0), F(0), [60])) == {60, 62}
+    assert bar_fix_signals._read_at(events, (F(0), F(1, 4), [62])) == {60, 62}
+    assert bar_fix_signals._read_at(events, (F(1, 4), F(1, 2), [64])) == {64}
+
+
+def test_grace_then_changed_note_is_judged(tmp_path):
+    """A grace note in the bar keeps the octave search going, so the changed note
+    after it gets a yes or no, not unknown."""
+    song = tmp_path / "s"
+    song.mkdir()
+    meta = ('<metaTag name="lyricsStaffMap">1:1</metaTag>')
+    def mscx(voice):
+        root = score((1, [voice]))
+        root.find("Score").insert(0, etree.fromstring(meta))
+        return etree.tostring(root)
+    (song / "scanned.mscx").write_bytes(mscx([("grace", 60), ("half", 62), ("half", 64)]))
+    (song / "scanned_cleaned.mscx").write_bytes(mscx([("grace", 60), ("half", 62), ("half", 64)]))
+    fix = bar(["16th:60", "half:62", "half:64"],
+              [note("note_16", 60), note("note_2", 62), note("note_2", 69)], staff=1, measure=1)
+    (song / "fixes.json").write_text(json.dumps([fix]))
+    [row] = bar_fix_signals.signals(str(tmp_path))
+    assert row["shift"] == 0
+    assert row["invented"] is True and row["leap"] is True

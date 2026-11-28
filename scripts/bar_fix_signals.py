@@ -30,7 +30,8 @@ from scripts.pitch_only_bar_fixes import collect  # noqa: E402
 from src.clean_score.utils.score_fixes import _siblings  # noqa: E402
 
 LEN = {"long": F(4), "breve": F(2), "whole": F(1), "half": F(1, 2), "quarter": F(1, 4),
-       "eighth": F(1, 8), "16th": F(1, 16), "32nd": F(1, 32), "64th": F(1, 64)}
+       "eighth": F(1, 8), "16th": F(1, 16), "32nd": F(1, 32), "64th": F(1, 64),
+       "128th": F(1, 128), "256th": F(1, 256)}
 WHY_CHORD = re.compile(r"\b(chord|over|dyad|stem)\b", re.I)
 
 
@@ -89,7 +90,14 @@ def bar_events(root, staff, measure, first_voice=False):
 def _read_at(events, ev):
     """Every pitch the events sound while `ev` sounds."""
     a, b = ev[0], ev[1]
-    return {p for s, t, ps in events if s < b and t > a for p in ps}
+    return {p for s, t, ps in events if _overlaps(s, t, a, b) for p in ps}
+
+
+def _overlaps(s, t, a, b):
+    """Whether [s, t) and [a, b) sound together; a grace chord (s == t) is an instant."""
+    if s == t or a == b:
+        return (a <= s < b or s == a) if s == t else s <= a < t
+    return s < b and t > a
 
 
 def _marked(scanned, printed, measure):
@@ -165,7 +173,7 @@ def signals(songs_dir):
             sn = so = False
             if i < len(own) and len(own) == len(to):
                 a, b = own[i][0], own[i][1]
-                over = [p for s, t2, ps in sib_ev if s < b and t2 > a for p in ps]
+                over = [p for s, t2, ps in sib_ev if _overlaps(s, t2, a, b) for p in ps]
                 sn, so = new in over, old in over
             in_scan = None
             if shift is not None and i < len(own):
