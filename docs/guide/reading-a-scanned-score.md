@@ -62,3 +62,22 @@ a sentence.
 
 Worked through twice, with the wrong turn left in, in
 `fixtures/virta-venhetta-vie/STEPS.md`.
+
+### Before a fix writes a pitch the scan never read
+
+Three `bar` fixes in the songs replaced a right scan with a wrong note (#517: Karjalan
+laulu bar 5, Laulu reiän tarpeesta T2 bar 35, De profundis T2 bar 54). Each wrote a
+pitch the scan had not read on that printed staff at that moment, a notehead two or more
+semitones from where homr put it, after reading a 300 dpi crop by eye. Before such a fix:
+
+- Crop the bar at 600 dpi or more (`pdftoppm -r 600`) and count the staff lines from the
+  bottom to the notehead; do not judge a line from a space at a glance.
+- Name the line or space in the fix's `why` ("third space", "on the second line"), so
+  the next reader can check it.
+- When the page and the scan seem to disagree by a third, trust the scan until the count
+  says otherwise: homr places noteheads well; it is the person who misreads them.
+
+Moving the scan's own notes between voices and fixing an accidental were never wrong in
+the audit. `scripts/bar_fix_signals.py --tsv` lists every pitch-only `bar` fix and marks
+the ones that invent a pitch (`invented`) and the ones that move a note two semitones or
+more (`leap`); the risky kind has both.

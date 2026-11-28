@@ -7,6 +7,11 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Fixes**: two wrong note fixes that had overruled a right scan are taken out,
+  Laulu reiän tarpeesta T2 bar 35 and De profundis T2 bar 54; both are sung and
+  published again. The guide says to read a bar at 600 dpi before a fix writes a note
+  the scan never read. Behind the scenes: `scripts/pitch_only_bar_fixes.py` lists the
+  pitch-only `bar` fixes and `scripts/bar_fix_signals.py` marks the suspect ones. (#517)
 - **Fixes**: `fixes.json` can write the coda, segno and D.C./D.S. signs a scan cannot
   read: `marker` (segno, coda, To Coda, Fine) and `jump` (D.C. or D.S., al Fine or al
   Coda, optionally playing the repeats again). A song whose repeats cannot be written as
