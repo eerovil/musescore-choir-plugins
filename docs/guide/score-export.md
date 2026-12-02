@@ -75,6 +75,19 @@ timing are the same parts on the same clock.
   the bar is listed without controls and eases to 75%): a target BPM in place of 75%, or off. A saved setting whose bar has lost its mark is shown, dropped
   on save, and ignored by a publish.
 
+**Reminder accidentals are added to the exported MusicXML** (#519, `accidentals.py`,
+`add_reminders`). A scan gives pitches, not printed signs, and MuseScore writes a sign
+only where the key and the bar need one. After the export, the first note of a note
+name in a bar gets `<accidental cautionary="yes" parentheses="no">` when the same
+name, in any octave on the same staff of the same part, had another accidental the
+last bar it was sung in (not only the bar just before: God Only Knows prints a sharp
+after a natural two bars back). A note that already shows a sign, or is tied over, is
+left alone. It runs on `score.musicxml` only, after the shared staves are made, so a
+shared staff counts both its parts; the MIDI comes off another file and never changes.
+OpenSheetMusicDisplay 2.2 draws the sign plain (it would add brackets only with its
+`RenderCautionaryAccidentalsInParentheses` rule, which is off). Tests:
+`tests/test_accidentals.py`.
+
 `musescore.py` is the MuseScore 3 or 4 command line (`run_musescore`, bounded by
 `CLI_TIMEOUT` because a wedged MuseScore otherwise hangs the publish) and the part
 names a score carries (`part_names`), which the site matches to the MIDI tracks.

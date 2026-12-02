@@ -7,6 +7,11 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: the published score shows reminder accidentals. The first note of a
+  note name in a bar gets a sign when that name, in any octave on the same staff, had
+  another accidental the last bar it was sung in (G natural, then the key's G sharp
+  shows a sharp). Only signs are added; pitches and the MIDI stay the same. A song
+  already on the site gets them when it is published again. (#519)
 - **Fixes**: two wrong note fixes that had overruled a right scan are taken out,
   Laulu reiän tarpeesta T2 bar 35 and De profundis T2 bar 54; both are sung and
   published again. The guide says to read a bar at 600 dpi before a fix writes a note
