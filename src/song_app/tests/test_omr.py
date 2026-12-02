@@ -544,17 +544,9 @@ def test_a_wedged_run_is_killed(monkeypatch, tmp_path):
 
 @pytest.mark.skipif(not omr.homr_available(), reason="homr not installed (scripts/install-homr.sh)")
 @pytest.mark.skipif(not shutil.which("pdftoppm"), reason="poppler (pdftoppm) is not installed")
-def test_a_scanned_page_comes_back_as_musicxml(tmp_path, monkeypatch):
-    """The card's own acceptance: an image path in, a MusicXML path out.
-
-    ``TEST_REMOTE_RUNNER`` (unset by default) lets this one real read go to the remote
-    runner, e.g. eero-pc's GPU when this host's card is full (#519). conftest blanks
-    ``REMOTE_RUNNER`` for every other test, which stays so.
-    """
+def test_a_scanned_page_comes_back_as_musicxml(tmp_path):
+    """The card's own acceptance: an image path in, a MusicXML path out."""
     from src.song_app import pdf_systems
-
-    if os.getenv("TEST_REMOTE_RUNNER"):
-        monkeypatch.setenv("REMOTE_RUNNER", os.environ["TEST_REMOTE_RUNNER"])
 
     page = pdf_systems.render_page(FIXTURE_PDF, 1, 300, str(tmp_path))
 
