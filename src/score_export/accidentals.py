@@ -6,7 +6,8 @@ part that sang G natural in one bar and the key's G sharp in the next then reads
 a bare G, where the printed page shows a reminder sharp.
 
 The rule (owner's choice: by rule, not copied from the page): the first note of a
-note name in a bar gets a sign when the same note name, in any octave on the same
+note name in a bar (every such note sounding at that first instant: a unison of two
+voices, or the same name an octave apart, shows a sign on each notehead) gets a sign when the same note name, in any octave on the same
 staff, had a different accidental the last bar it was sung in: G natural in bar 5,
 no G in bar 6, the key's G sharp in bar 7 shows a sharp. The printed pages do the
 same (God Only Knows). A note that already shows a
@@ -77,6 +78,8 @@ def add_reminders_to_part(part: etree._Element) -> int:
     count = 0
     before: Dict[Tuple[str, str], Set[int]] = {}
     for measure in part.findall("measure"):
+        if measure.find("attributes/key") is not None:
+            before = {}     # a new key signature shows its own signs
         notes = _notes(measure)
         here: Dict[Tuple[str, str], Set[int]] = {}
         seen_at: Dict[Tuple[str, str], Tuple[Fraction, int]] = {}

@@ -82,7 +82,8 @@ name in a bar gets `<accidental cautionary="yes" parentheses="no">` when the sam
 name, in any octave on the same staff of the same part, had another accidental the
 last bar it was sung in (not only the bar just before: God Only Knows prints a sharp
 after a natural two bars back). A note that already shows a sign, or is tied over, is
-left alone. It runs on `score.musicxml` only, after the shared staves are made, so a
+left alone; a bar that sets a key compares with nothing before it, and every note of
+the name sounding at the bar's first instant of it (a unison, an octave) gets its own sign. It runs on `score.musicxml` only, after the shared staves are made, so a
 shared staff counts both its parts; the MIDI comes off another file and never changes.
 OpenSheetMusicDisplay 2.2 draws the sign plain (it would add brackets only with its
 `RenderCautionaryAccidentalsInParentheses` rule, which is off). Tests:

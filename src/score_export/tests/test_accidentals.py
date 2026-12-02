@@ -16,13 +16,15 @@ def _note(step, octave, alter=None, *, sign=None, staff=None, chord=False, tie=N
             f"<stem>up</stem>{f'<staff>{staff}</staff>' if staff else ''}</note>")
 
 
-def _score(*measures, key=4):
+def _score(*measures, key=4, change=None):
     """A one-part score in E major (four sharps: F, C, G, D) unless told otherwise."""
     bars = []
     for i, notes in enumerate(measures, 1):
         attrs = (f"<attributes><divisions>4</divisions><key><fifths>{key}</fifths></key>"
                  "<time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
-                 if i == 1 else "")
+                 if i == 1 else
+                 f"<attributes><key><fifths>{change[1]}</fifths></key></attributes>"
+                 if change and change[0] == i else "")
         bars.append(f'<measure number="{i}">{attrs}{"".join(notes)}</measure>')
     return ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">'
             '<part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
@@ -129,3 +131,21 @@ def test_only_signs_are_added_pitches_and_durations_stay():
     out, count = add_reminders(xml)
     assert count == 2
     assert _pitches(out) == _pitches(xml)
+
+
+def test_every_note_of_the_name_at_the_first_instant_shows_the_sign():
+    """Two voices in unison, or the name an octave apart, each notehead gets one."""
+    v1 = _note("G", 4, 1, duration=16)
+    v2 = _note("G", 4, 1, duration=16).replace("<voice>1</voice>", "<voice>2</voice>")
+    xml = _score([_note("G", 4, sign="natural")],
+                 [v1, "<backup><duration>16</duration></backup>", v2],
+                 [_note("G", 4, sign="natural")],
+                 [_note("G", 4, 1), _note("G", 5, 1, chord=True)])
+    out, count = add_reminders(xml)
+    assert count == 4
+
+
+def test_a_key_change_bar_needs_no_reminder():
+    """C major with G natural, then a change to E major: its signature shows the sharp."""
+    xml = _score([_note("G", 4)], [_note("G", 4, 1)], key=0, change=(2, 4))
+    assert add_reminders(xml) == (xml, 0)
