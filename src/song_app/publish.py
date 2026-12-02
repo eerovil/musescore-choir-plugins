@@ -312,7 +312,7 @@ def build_bundle(cleaned_path: str, out_dir: str, *, initial_bpm: Optional[int] 
     marks (#483), `[{"measure", "bpm", "off"}]`; a mark it does not name eases
     to three quarters (or five quarters) of its speed.
     """
-    from src.score_export import musescore, score
+    from src.score_export import accidentals, musescore, score
 
     if part_names is not None:
         count = len(score_parts(cleaned_path))
@@ -345,9 +345,14 @@ def build_bundle(cleaned_path: str, out_dir: str, *, initial_bpm: Optional[int] 
     log("Exporting the score (MusicXML), its play order and its clock (MuseScore CLI)")
     musicxml = musescore.run_musescore(picture, os.path.join(out_dir, "score.musicxml"))
     with open(musicxml, "rb") as f:
-        hidden, count = hide_tempo_marks(f.read())
+        exported = f.read()
+    hidden, count = hide_tempo_marks(exported)
     if count:
         log(f"Hiding {count} tempo mark(s) on the site")
+    hidden, reminders = accidentals.add_reminders(hidden)
+    if reminders:
+        log(f"Adding {reminders} reminder accidental(s)")
+    if hidden is not exported:
         with open(musicxml, "wb") as f:
             f.write(hidden)
     mpos = musescore.run_musescore(source, os.path.join(out_dir, "score.mpos"))
