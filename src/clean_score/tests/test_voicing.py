@@ -123,3 +123,34 @@ def test_without_a_voicing_the_default_clef_is_read_too():
     info = detect_part_types(root)
     assert [v["clef_type"] for v in info.values()] == ["G", "F"]
     assert info[2]["part_name"] == "Bass"
+
+
+def test_a_musescore_4_part_staff_with_no_id_still_gives_its_clef():
+    """MuseScore 4 writes no id on a part's own Staff; the part owns staves by place."""
+    root = _score_with_part_clefs([("default", "G8vb", [52, 64, 67]),
+                                   ("default", "F", [40, 50, 55])])
+    for stub in root.iter("Staff"):
+        if stub.getparent().tag == "Part":
+            del stub.attrib["id"]
+    info = detect_part_types(root, "men")
+    assert [v["clef_type"] for v in info.values()] == ["G8vb", "F"]
+    assert not any(v["octave_down"] for v in info.values())
+
+
+def test_a_later_clef_change_does_not_overrule_the_default_clef():
+    root = _score_with_part_clefs([("default", "F", [45])])
+    later = etree.SubElement(root.find("Score/Staff"), "Measure")
+    etree.SubElement(etree.SubElement(later, "Clef"), "concertClefType").text = "G8vb"
+    etree.SubElement(etree.SubElement(etree.SubElement(later, "Chord"), "Note"),
+                     "pitch").text = "60"
+    assert _named(detect_part_types(root, "men")) == ["B1"]
+
+
+def test_an_instrument_only_clef_is_marked_when_the_staff_moves_down():
+    """Moving the notes down without marking the clef would leave them an octave low."""
+    from src.clean_score.utils.part_types import part_clef_elements
+    root = _score_with_part_clefs([("instrument", "G", [66, 74, 82])])
+    info = detect_part_types(root, "men")
+    assert info[1]["octave_down"]
+    staff = root.find("Score/Staff")
+    assert [el.tag for el in part_clef_elements(root, staff)] == ["clef"]

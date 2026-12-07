@@ -13,7 +13,7 @@ from typing import Dict, List, Set, Optional
 from .utils.globals import GLOBALS
 
 from .utils.missing_ties import add_missing_ties
-from .utils.part_types import detect_part_types
+from .utils.part_types import detect_part_types, part_clef_elements
 from .utils.reversed_voices import (
     find_reversed_voices_by_staff_measure,
 )
@@ -503,9 +503,8 @@ def main(
                         transposing_clef_type.text = clef_type
                 # A staff whose clef lives only in its part's definition (#521)
                 # shows that one, so mark the new clef there too.
-                for default in root.xpath(
-                        f".//Part/Staff[@id='{staff_id}']/defaultClef"):
-                    default.text = clef_type
+                for part_clef in part_clef_elements(root, staff):
+                    part_clef.text = clef_type
             # A treble staff that turns out to be a tenor part was read an octave
             # high: the notes sit where an 8vb clef puts them but were taken at
             # face value. Marking the clef alone would leave the practice track

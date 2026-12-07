@@ -6,6 +6,8 @@ from lxml import etree
 import logging
 from typing import List, Optional
 
+from .utils import part_staff_ids
+
 logger = logging.getLogger(__name__)
 
 
@@ -17,32 +19,50 @@ VOICINGS = {
 }
 
 
+def part_clef_elements(root: etree._Element, staff: etree._Element) -> list:
+    """The elements in a staff's part definition that set its clef, best first.
+
+    `Part/Staff/defaultClef`, then the instrument's `clef` for that staff (which
+    may name it by its 1-based place in the part with `staff="N"`). The part is
+    found through `part_staff_ids`, since a MuseScore 4 save writes no id on a
+    part's own `<Staff>`.
+    """
+    score = root if root.tag == "Score" else root.find(".//Score")
+    if score is None:
+        return []
+    sid = staff.get("id")
+    for part, owned in zip(score.findall("Part"), part_staff_ids(score)):
+        if sid not in owned:
+            continue
+        place = owned.index(sid)
+        found = []
+        stubs = part.findall("Staff")
+        if place < len(stubs):
+            found.extend(stubs[place].findall("defaultClef"))
+        found.extend(c for c in part.iterfind("Instrument/clef")
+                     if c.get("staff", "1") == str(place + 1))
+        return found
+    return []
+
+
 def staff_clef(root: etree._Element, staff: etree._Element) -> Optional[str]:
     """The clef a staff starts in, or None when the score does not say.
 
-    The first `Clef` in the staff's measures wins. A score that never writes one
-    there (a MuseScore file whose staff keeps its clef only in the part's
-    definition, #521) says it in `Part/Staff/defaultClef`, or failing that in the
-    instrument's `clef`, which may name the staff by its 1-based place in the part.
+    A `Clef` in the staff's first bar wins. A score that writes none there (a
+    MuseScore file whose staff keeps its clef only in the part's definition,
+    #521) says it in `defaultClef` or the instrument's `clef`. A clef change later
+    in the piece is not the part's clef, so it counts only when nothing else says.
     """
-    clef = staff.find(".//Clef/concertClefType")
-    if clef is not None and clef.text and clef.text.strip():
-        return clef.text.strip()
-    sid = staff.get("id")
-    for part in root.iter("Part"):
-        part_staves = part.findall("Staff")
-        ids = [s.get("id") for s in part_staves]
-        if sid not in ids:
-            continue
-        default = part_staves[ids.index(sid)].find("defaultClef")
-        if default is not None and default.text and default.text.strip():
-            return default.text.strip()
-        place = str(ids.index(sid) + 1)
-        for clef in part.iterfind("Instrument/clef"):
-            if clef.get("staff", "1") == place and clef.text and clef.text.strip():
-                return clef.text.strip()
-        return None
-    return None
+    def text(el):
+        return el.text.strip() if el is not None and el.text and el.text.strip() else None
+
+    first = staff.find("Measure")
+    if first is not None and text(first.find(".//Clef/concertClefType")):
+        return text(first.find(".//Clef/concertClefType"))
+    for el in part_clef_elements(root, staff):
+        if text(el):
+            return text(el)
+    return text(staff.find(".//Clef/concertClefType"))
 
 
 def _forced_part_types(root: etree._Element, voicing: str) -> dict:
