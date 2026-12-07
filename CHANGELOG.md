@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: a score whose style joins runs of empty bars into one multi-bar rest
+  (some scans carry it) publishes again. The published copy shows every bar on its own,
+  so the bar count no longer fails with "MuseScore counts 71 bars and the score 77". (#525)
 - **Publish**: publishing a song again no longer deletes its previous version from the
   site's storage. The site's own hourly cleanup decides, so the previous version stays
   as a fallback, and a version a concert recording was lined up with is never lost. (#523)

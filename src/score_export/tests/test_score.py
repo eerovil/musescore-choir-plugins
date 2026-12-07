@@ -5,7 +5,8 @@ from lxml import etree
 
 from src.score_export.score import (START, add_opening_tempo, add_tempo_changes, drop_parts,
                                      has_opening_tempo, hold_fermatas, prepare,
-                                     rename_parts, silent_parts, singing_part_names)
+                                     rename_parts, silent_parts, single_bar_rests,
+                                     singing_part_names)
 
 SCORE = """<museScore><Score>
   <Part><trackName>T1</trackName><Staff id="1"/></Part>
@@ -451,3 +452,29 @@ def test_prepare_takes_the_red_off_a_stem_whose_note_is_already_black(tmp_path):
     assert path != str(original)
     assert etree.parse(path).getroot().find(".//Stem/color") is None
     assert original.read_text() == RED_STEM_ONLY
+
+
+# Multi-bar rests in the scan's style (#525) -----------------------------------
+
+MULTI_BAR_RESTS = """<museScore><Score>
+  <Style><createMultiMeasureRests>1</createMultiMeasureRests></Style>
+  <Part><trackName>A</trackName><Staff id="1"/></Part>
+  <Staff id="1"><Measure><voice><Chord><durationType>quarter</durationType>
+    <Note><pitch>60</pitch></Note></Chord></voice></Measure></Staff>
+</Score></museScore>"""
+
+
+def test_prepare_turns_multi_bar_rests_off_only_in_its_copy(tmp_path):
+    # MuseScore counts a joined run of empty bars as one bar in its .mpos, and
+    # the timing check then refuses the song
+    original = tmp_path / "score.mscx"
+    original.write_text(MULTI_BAR_RESTS)
+    path, _ = prepare(str(original), str(tmp_path))
+    assert path != str(original)
+    assert etree.parse(path).getroot().findtext(".//createMultiMeasureRests") == "0"
+    assert original.read_text() == MULTI_BAR_RESTS
+
+
+def test_multi_bar_rests_already_off_need_no_copy():
+    root = etree.fromstring(MULTI_BAR_RESTS.replace(">1<", ">0<"))
+    assert single_bar_rests(root) == 0
