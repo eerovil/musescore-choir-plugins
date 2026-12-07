@@ -45,7 +45,7 @@ def test_a_piano_publish_over_a_sung_version_is_refused_and_leaves_nothing_behin
     before = dict(cf.objects)
     with pytest.raises(publish.SungOnSite) as refused:
         publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                        client=publish.Cloudflare(CONFIG, cf), published={"jm": sung})
+                        client=publish.Cloudflare(CONFIG, cf))
     assert refused.value.choir == "jm" and refused.value.kind == "sung_on_site"
     [(_slug, _title, prefix, parts)] = cf.listed("jm")
     assert prefix == sung["prefix"]
@@ -65,7 +65,7 @@ def test_a_refused_piano_publish_in_the_same_second_leaves_the_sung_files_alone(
     before = dict(cf.objects)
     with pytest.raises(publish.SungOnSite):
         publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                        client=publish.Cloudflare(CONFIG, cf), published={"jm": sung})
+                        client=publish.Cloudflare(CONFIG, cf))
     assert cf.objects == before
     [(_slug, _title, prefix, _parts)] = cf.listed("jm")
     assert prefix == sung["prefix"]
@@ -75,12 +75,12 @@ def test_confirmed_a_piano_publish_replaces_the_sung_version(tmp_path):
     cf = FakeCloudflare()
     sung = _publish_sung(tmp_path, cf)
     record = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                             client=publish.Cloudflare(CONFIG, cf), published={"jm": sung},
-                             piano_over_sung=True)
+                             client=publish.Cloudflare(CONFIG, cf), piano_over_sung=True)
     [(_slug, _title, prefix, parts)] = cf.listed("jm")
     assert prefix == record["prefix"] and record["live"] and not record["sung"]
     assert not any(p.get("sung") for p in json.loads(parts))
-    assert not [k for k in cf.objects if k.startswith(sung["prefix"])]
+    # The sung version stays in R2 as the fallback the site's prune keeps (#523).
+    assert all(k in cf.objects for k in sung["files"])
 
 
 def test_a_piano_version_and_another_choirs_sung_one_are_not_in_the_way(tmp_path):
@@ -103,21 +103,16 @@ def test_a_sung_publish_replaces_a_sung_version(tmp_path):
     assert second["live"] and second["prefix"] != first["prefix"]
 
 
-def test_clean_up_never_takes_the_live_versions_files(tmp_path):
-    """A publish that landed meanwhile is the live one: the stale records' files under
-    its prefix stay, whichever record names them."""
+def test_a_republish_leaves_every_earlier_version_to_the_sites_prune(tmp_path):
+    """The site's prune keeps the newest earlier version and every version a concert
+    recording names (stemmanauhat-cf#184), so a publish deletes no version's files (#523)."""
     cf = FakeCloudflare()
     client = publish.Cloudflare(CONFIG, cf)
-    old = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)
-    mine = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                           client=client, published={"jm": old})
-    # Another publish writes the row after this one's UPSERT and before its record is saved.
-    other = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                            client=client, published={"jm": mine})
-    assert other["live"]
-    # The late clean-up of a record naming the live files keeps them.
-    publish._clean_up({"jm": other}, mine, client, lambda m: None, [])
-    assert all(k in cf.objects for k in other["files"])
+    first = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)
+    second = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)
+    third = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)
+    assert third["live"] and cf.listed("jm")[0][2] == third["prefix"]
+    assert sorted(cf.objects) == sorted(first["files"] + second["files"] + third["files"])
 
 
 def test_a_publish_overtaken_before_its_record_is_saved_says_so(tmp_path, monkeypatch):
@@ -125,24 +120,12 @@ def test_a_publish_overtaken_before_its_record_is_saved_says_so(tmp_path, monkey
     client = publish.Cloudflare(CONFIG, cf)
     real = publish._clean_up
 
-    def overtaken(published, current, client_, log, staging):
-        real(published, current, client_, log, staging)
+    def overtaken(current, client_, log, staging):
+        real(current, client_, log, staging)
         cf.db.execute("UPDATE songs SET prefix = 'songs/jm/laulu/other/' WHERE choir = 'jm'")
     monkeypatch.setattr(publish, "_clean_up", overtaken)
     record = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)
     assert record["live"] is False
-
-
-def test_records_now_is_read_after_the_row_is_written(tmp_path):
-    """A publish that recorded itself while this one built is cleaned up too."""
-    cf = FakeCloudflare()
-    client = publish.Cloudflare(CONFIG, cf)
-    meanwhile = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                                client=client)
-    record = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                             client=client, published={}, records_now=lambda: {"jm": meanwhile})
-    assert record["live"]
-    assert not [k for k in cf.objects if k.startswith(meanwhile["prefix"])]
 
 
 # ---------------------------------------------------------------------------

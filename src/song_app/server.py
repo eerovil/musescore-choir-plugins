@@ -2443,12 +2443,6 @@ async def api_publish_settings(slug: str, body: Dict = None) -> Dict:
     return _derived(song)
 
 
-def _publish_records_now(slug: str) -> Dict[str, Dict]:
-    """The song's publish records as saved now, not as the job found them (#483)."""
-    with state.song_lock(slug):
-        return publish.records(_require(slug).data.get("publish") or {})
-
-
 def _run_publish(slug: str, choir: str, config: "publish.Config",
                  choirs: Optional[List[Dict]] = None, piano_over_sung: bool = False) -> None:
     song = _require(slug)
@@ -2461,7 +2455,6 @@ def _run_publish(slug: str, choir: str, config: "publish.Config",
         credits = settings.get("credits")
         if credits is None:
             credits = publish.score_credits(cleaned)
-        published = publish.records(settings)
         with tempfile.TemporaryDirectory() as tmp:
             with heavy_slot.heavy_slot(f"song app publish {song.slug}", log=log) as slot:
                 bundle = publish.build_bundle(
@@ -2475,10 +2468,9 @@ def _run_publish(slug: str, choir: str, config: "publish.Config",
             record = publish.publish(
                 slug=song.slug, title=song.name, choir=choir, bundle=bundle,
                 client=publish.Cloudflare(config), credits=credits,
-                published=published, choirs=choirs,
+                choirs=choirs,
                 places=settings.get("places") or [], log=log,
-                piano_over_sung=piano_over_sung,
-                records_now=lambda: _publish_records_now(slug))
+                piano_over_sung=piano_over_sung)
         record["published_against"] = state.file_fingerprint(cleaned)
         with state.song_lock(slug):
             song = _require(slug)

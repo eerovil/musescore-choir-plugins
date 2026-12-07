@@ -788,19 +788,18 @@ def sung_on_site(client: "Cloudflare", choir: str, slug: str) -> bool:
 
 def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudflare,
             credits: Optional[Dict[str, str]] = None,
-            published: Optional[Dict[str, Dict]] = None,
             choirs: Optional[Sequence[Dict]] = None, places: Sequence[Dict] = (),
-            log: Logger = _noop, piano_over_sung: bool = False,
-            records_now: Optional[Callable[[], Dict[str, Dict]]] = None) -> Dict:
+            log: Logger = _noop, piano_over_sung: bool = False) -> Dict:
     """Upload `bundle` and register it for `choir`. Returns the record to keep.
 
     The files go under a fresh version prefix first; the D1 row is pointed at
     them last, so the site shows either the old version or the whole new one.
-    `published` is the record each choir's last publish returned
-    (``records``). What this choir's last publish left is taken away
-    afterwards, and so is the song on the test list, row and files
-    (``replaced``); every other choir's listing stays (#450), and publishing to
-    a test list takes nothing away. `credits` names the composer, lyricist and arranger; an
+    A choir's publish takes the song off the test list afterwards (its D1 row,
+    ``replaced``); every other choir's listing stays (#450), and publishing to
+    a test list takes nothing away. No earlier version's files are deleted: the
+    site's own hourly prune retires them, keeping the newest earlier version as
+    a fallback and every version a concert recording names
+    (eerovil/stemmanauhat-cf#184, #523). `credits` names the composer, lyricist and arranger; an
     empty or missing one is left out. `choirs` is the site's choirs
     (``site_choirs``) when the caller has just read them; without it they are
     read here. `places` says where each part name the site's voice tree does
@@ -810,9 +809,7 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
     A piano-only bundle does not replace a sung version on the site unless
     `piano_over_sung` says so (#483): the live row is read right before it is
     written, and a sung one raises ``SungOnSite`` after taking this publish's own
-    uploads away. `records_now` re-reads the song's records after the row is
-    written, so a publish that landed meanwhile is cleaned up too; `published` is
-    used without it. The record returned says whether its version is the one live
+    uploads away. The record returned says whether its version is the one live
     (``live``): a caller saves it only then, since another publish may have
     written the row after this one.
     """
@@ -892,9 +889,7 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
               "files": files,
               "parts": [p["name"] for p in parts], "duration": duration, "credits": named,
               "sung": bool(bundle.sung)}
-    if records_now is not None:
-        published = records_now()
-    _clean_up(published or {}, record, client, log, staging)
+    _clean_up(record, client, log, staging)
     row = live_row(client, choir, slug)
     record["live"] = bool(row) and row.get("prefix") == prefix
     if not record["live"]:
@@ -903,9 +898,14 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
     return record
 
 
-def _clean_up(published: Dict[str, Dict], current: Dict, client: Cloudflare,
-              log: Logger, staging: Sequence[str] = ()) -> None:
-    """Take away what this publish replaces. A failure here costs storage, not the song."""
+def _clean_up(current: Dict, client: Cloudflare, log: Logger,
+              staging: Sequence[str] = ()) -> None:
+    """Take the song off the test list once a choir has it. A failure here costs a listing, not the song.
+
+    Old versions' files are left in R2: the site's prune deletes them by its own
+    rule (eerovil/stemmanauhat-cf#184), which also keeps a fallback version and
+    every version a concert recording was lined up with (#523).
+    """
     try:
         tests = [c for c in staging if c != current["choir"]]
         if current["choir"] != PUBLIC and current["choir"] not in staging and tests:
@@ -916,18 +916,8 @@ def _clean_up(published: Dict[str, Dict], current: Dict, client: Cloudflare,
             for choir in sorted({row[0] if isinstance(row, (list, tuple)) else row.get("choir")
                                  for result in gone for row in result.get("results") or []}):
                 log(f"Removed it from the {choir} list.")
-        stale = [published.get(current["choir"])]
-        stale += [published[c] for c in replaced(current["choir"], published, staging)]
-        # Never a file the site serves now: another publish may have written the
-        # row after this one, and its files are then the live ones (#483).
-        row = live_row(client, current["choir"], current["slug"])
-        live = (row or {}).get("prefix") or current["prefix"]
-        for record in stale:
-            for key in (record or {}).get("files") or []:
-                if key not in current["files"] and not key.startswith(live):
-                    client.delete(key)
     except PublishError as exc:
-        log(f"Could not remove the previous version's files: {exc}")
+        log(f"Could not take the song off the test list: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -948,8 +938,8 @@ def hide_published_tempo_marks(client: Cloudflare, *, songs_dir: Optional[str] =
     with its new version, and the song's row is pointed there. Nothing is
     re-exported from today's score, which may have moved on since it was
     published. The old version stays in R2. A publish record in `songs_dir` that
-    names the old prefix is moved to the new one, so the next publish cleans up
-    the right files. Returns what was (or, with `dry_run`, would be) changed.
+    names the old prefix is moved to the new one, so the record names what the
+    site serves. Returns what was (or, with `dry_run`, would be) changed.
     """
     rows = [row for result in client.query("SELECT choir, slug, prefix FROM songs "
                                            "ORDER BY choir, slug")

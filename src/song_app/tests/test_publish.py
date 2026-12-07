@@ -181,8 +181,7 @@ def test_the_credits_that_are_set_reach_the_row_and_the_manifest(tmp_path):
     # Publishing again with the composer cleared clears it on the site too.
     time.sleep(1.1)
     publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                    client=publish.Cloudflare(CONFIG, cf), credits={"arranger": "Eero"},
-                    published={"jm": record})
+                    client=publish.Cloudflare(CONFIG, cf), credits={"arranger": "Eero"})
     assert cf.credits("jm", "laulu") == (None, None, "Eero")
 
 
@@ -203,7 +202,7 @@ def test_publishing_to_another_choir_keeps_the_first_choirs_listing(tmp_path):
     time.sleep(1.1)  # a new version is a new second
     second = publish.publish(slug="laulu", title="Laulu", choir="naiskuoro",
                              bundle=_bundle(tmp_path, parts=("S1", "S2", "A1")),
-                             client=client, published={"jm": first})
+                             client=client)
 
     # #450: a song in two choirs' lists (joy and joy-alumnit) stays in both
     [(_slug, _title, prefix, _parts)] = cf.listed("jm")
@@ -220,13 +219,14 @@ def test_publishing_to_a_choir_again_replaces_only_that_choirs_version(tmp_path)
     jm = publish.publish(slug="laulu", title="Laulu", choir="jm",
                          bundle=_bundle(tmp_path), client=client)
     nais = publish.publish(slug="laulu", title="Laulu", choir="naiskuoro",
-                           bundle=_bundle(tmp_path), client=client, published={"jm": jm})
+                           bundle=_bundle(tmp_path), client=client)
     time.sleep(1.1)
     jm2 = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path),
-                          client=client, published={"jm": jm, "naiskuoro": nais})
+                          client=client)
     assert cf.listed("jm")[0][2] == jm2["prefix"]
     assert cf.listed("naiskuoro")[0][2] == nais["prefix"]
-    assert sorted(cf.objects) == sorted(jm2["files"] + nais["files"])
+    # The old jm version stays as a fallback: the site's prune retires it (#523).
+    assert sorted(cf.objects) == sorted(jm["files"] + jm2["files"] + nais["files"])
 
 
 def test_a_song_can_be_in_the_public_list_and_a_choirs_list_at_once(tmp_path):
@@ -235,22 +235,20 @@ def test_a_song_can_be_in_the_public_list_and_a_choirs_list_at_once(tmp_path):
     jm = publish.publish(slug="maamme", title="Maamme", choir="jm",
                          bundle=_bundle(tmp_path), client=client)
     public = publish.publish(slug="maamme", title="Maamme", choir="public",
-                             bundle=_bundle(tmp_path), client=client,
-                             published={"jm": jm})
+                             bundle=_bundle(tmp_path), client=client)
     # Publishing to public takes nothing away.
     assert [r[0] for r in cf.listed("jm")] == ["maamme"]
     assert [r[0] for r in cf.listed("public")] == ["maamme"]
     assert sorted(cf.objects) == sorted(jm["files"] + public["files"])
 
     # And publishing to the choir again keeps the public listing and its files,
-    # while the choir's own old version goes.
+    # and the choir's own old version too, for the site's prune to retire (#523).
     time.sleep(1.1)
     jm2 = publish.publish(slug="maamme", title="Maamme", choir="jm",
-                          bundle=_bundle(tmp_path), client=client,
-                          published={"jm": jm, "public": public})
+                          bundle=_bundle(tmp_path), client=client)
     assert cf.listed("jm")[0][2] == jm2["prefix"]
     assert cf.listed("public")[0][2] == public["prefix"]
-    assert sorted(cf.objects) == sorted(jm2["files"] + public["files"])
+    assert sorted(cf.objects) == sorted(jm["files"] + jm2["files"] + public["files"])
 
 
 def test_another_choirs_publish_keeps_an_unrecorded_choir_and_the_public_listing(tmp_path):
@@ -259,13 +257,12 @@ def test_another_choirs_publish_keeps_an_unrecorded_choir_and_the_public_listing
     jm = publish.publish(slug="maamme", title="Maamme", choir="jm",
                          bundle=_bundle(tmp_path), client=client)
     public = publish.publish(slug="maamme", title="Maamme", choir="public",
-                             bundle=_bundle(tmp_path), client=client,
-                             published={"jm": jm})
+                             bundle=_bundle(tmp_path), client=client)
     log = []
     nais = publish.publish(slug="maamme", title="Maamme", choir="naiskuoro",
                            bundle=_bundle(tmp_path), client=client,
-                           published={"public": public}, log=log.append)
-    # jm was not in the record handed in (published by hand, say): it stays (#450)
+                           log=log.append)
+    # jm's listing stays (#450)
     assert [r[0] for r in cf.listed("jm")] == ["maamme"]
     assert [r[0] for r in cf.listed("naiskuoro")] == ["maamme"]
     assert [r[0] for r in cf.listed("public")] == ["maamme"]

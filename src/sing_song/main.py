@@ -840,14 +840,10 @@ def publish_to_site(slug, choir, bundle_dir, manifest, sung_by, places, cleaned,
     choirs = publish.site_choirs(client)
     credits = {k: manifest[k] for k in publish.CREDITS if manifest.get(k)}
 
-    def records_now():
-        with state.song_lock(slug):
-            return publish.records(state.load(slug).data.get("publish") or {})
-
     record = publish.publish(slug=slug, title=manifest["title"], choir=choir, bundle=bundle,
-                             client=client, credits=credits, published=publish.records(settings),
+                             client=client, credits=credits,
                              choirs=choirs, places=(settings.get("places") or []) + places, log=log,
-                             piano_over_sung=piano_over_sung, records_now=records_now)
+                             piano_over_sung=piano_over_sung)
     if not record.pop("live", True):
         log(f"{choir}: another publish replaced this one before it was recorded; its record was not saved")
         return
