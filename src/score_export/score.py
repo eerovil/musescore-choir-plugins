@@ -612,6 +612,20 @@ def rename_parts(root: etree._Element, names: Sequence[str]) -> int:
     return changed
 
 
+def single_bar_rests(root: etree._Element) -> int:
+    """Turn off multi-bar rests in every style of the score; return how many were on.
+
+    With `createMultiMeasureRests` on, MuseScore draws a run of empty bars as one
+    rest and its `.mpos` export counts that run as one bar (#525).
+    """
+    changed = 0
+    for flag in root.iter("createMultiMeasureRests"):
+        if (flag.text or "").strip() not in ("", "0"):
+            flag.text = "0"
+            changed += 1
+    return changed
+
+
 def prepare(mscx_path: str, work_dir: str, keep_silent: bool = False,
             initial_bpm: Optional[int] = None,
             tempo_changes: Optional[Sequence[Dict]] = None,
@@ -649,6 +663,10 @@ def prepare(mscx_path: str, work_dir: str, keep_silent: bool = False,
     # (4/4 in 3/4), which MuseScore 4 refuses to open; fitting it here publishes such
     # a song without a re-clean, which would cost its lyrics.
     changed = bool(fit_measure_rests(root)) or changed
+    # A scan whose style joins runs of empty bars into one multi-bar rest (#525)
+    # makes MuseScore's .mpos count each run as one bar, and the timing check
+    # then refuses the song.
+    changed = bool(single_bar_rests(root)) or changed
     if initial_bpm is not None:
         changed = add_opening_tempo(root, initial_bpm) or changed
     changed = bool(add_tempo_changes(root, tempo_changes or ())) or changed

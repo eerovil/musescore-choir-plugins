@@ -16,7 +16,10 @@ timing are the same parts on the same clock.
   to sing (percussion, or a staff of only rests — the click track `add_rest_track.qml`
   adds) with the staves they own, strips the red marks and red notes cleaning leaves
   for a person, runs `fix_staff_display` (so a song cleaned before it is drawn right
-  without a re-clean, which would cost its lyrics), and writes in the tempo:
+  without a re-clean, which would cost its lyrics), turns off multi-bar rests in every
+  style (`single_bar_rests`, #525: with `createMultiMeasureRests` on, MuseScore's
+  `.mpos` counts a run of empty bars as one bar and the timing check refuses the
+  song), and writes in the tempo:
 - **An opening tempo** (`add_opening_tempo`), only for a score with none of its own
   (`has_opening_tempo`). Cleaning deletes tempo marks and a scan never had any. The
   Publish panel's BPM field is shown only then; `publish.DEFAULT_BPM` (80) fills it
