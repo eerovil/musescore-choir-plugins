@@ -134,7 +134,7 @@ def test_publishing_to_the_test_list_keeps_the_song_on_its_choirs_list(tmp_path)
     log = []
     testi = publish.publish(slug="laulu", title="Laulu", choir="testi",
                             bundle=_bundle(tmp_path), client=client,
-                            published={"jm": jm}, log=log.append)
+                            log=log.append)
     assert [r[0] for r in cf.listed("jm")] == ["laulu"]
     assert [r[0] for r in cf.listed("testi")] == ["laulu"]
     assert sorted(cf.objects) == sorted(jm["files"] + testi["files"])
@@ -146,9 +146,10 @@ def test_publishing_to_the_test_list_keeps_the_song_on_its_choirs_list(tmp_path)
     time.sleep(1.1)
     jm2 = publish.publish(slug="laulu", title="Laulu", choir="jm",
                           bundle=_bundle(tmp_path), client=client,
-                          published={"jm": jm, "testi": testi}, log=log.append)
+                          log=log.append)
     assert cf.listed("testi") == [] and cf.listed("jm")[0][2] == jm2["prefix"]
-    assert sorted(cf.objects) == sorted(jm2["files"])
+    # Only the row goes: every version's files wait for the site's prune (#523).
+    assert sorted(cf.objects) == sorted(jm["files"] + testi["files"] + jm2["files"])
     assert "Removed it from the testi list." in log
     assert publish.replaced("jm", {"testi": testi}, staging) == ["testi"]
 

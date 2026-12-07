@@ -21,7 +21,12 @@ STEMMANAUHAT_R2_BUCKET=stemmanauhat   # the default
 
 Each publish writes a fresh **version prefix**, and the D1 row is pointed at it
 only after every file is there, so the site sees the old version or the whole
-new one, never half. That choir's previous version's files are deleted afterwards.
+new one, never half. song-app deletes no earlier version's files (#523): the
+site's Worker prunes them hourly (eerovil/stemmanauhat-cf#184), keeping per song
+the live version, the newest complete earlier one as a fallback, every version a
+concert recording (`recordings.song_prefix`) was lined up with, and anything
+uploaded in the last 7 days. Only a publish refused because the site has a sung
+version deletes its own uploads.
 
 ```
 songs/<choir>/<slug>/<version>/      version = UTC time + 6 hex, 20261009T120000Z-3fa9c1
@@ -100,9 +105,9 @@ then a publish to a choir deleted the song's row in any *other* private choir,
 the rule of the site's hand-publish script, eerovil/stemmanauhat-cf#20, which
 took songs shared by `joy` and `joy-alumnit` off one of them). Publishing to the
 test list deletes nothing either (#422), so a fix tried out there leaves the song
-on its choirs' lists; publishing to a choir still takes it off the test list. song-app keeps
-one publish record per choir, so replacing a version deletes only that choir's
-old files.
+on its choirs' lists; publishing to a choir still takes it off the test list
+(its row; the files are left to the prune). song-app keeps one publish record per
+choir.
 
 ### The voice tree
 

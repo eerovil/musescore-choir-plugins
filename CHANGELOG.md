@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: publishing a song again no longer deletes its previous version from the
+  site's storage. The site's own hourly cleanup decides, so the previous version stays
+  as a fallback, and a version a concert recording was lined up with is never lost. (#523)
 - **Clean**: a MuseScore file whose clef is set only on the part, not in the first
   bar, is read with that clef. Tenors in an octave-down treble clef no longer come out
   an octave too low, and a bass clef set that way is no longer taken for a tenor. (#521)
