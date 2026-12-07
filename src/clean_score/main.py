@@ -501,6 +501,11 @@ def main(
                     transposing_clef_type = clef.find(".//transposingClefType")
                     if transposing_clef_type is not None:
                         transposing_clef_type.text = clef_type
+                # A staff whose clef lives only in its part's definition (#521)
+                # shows that one, so mark the new clef there too.
+                for default in root.xpath(
+                        f".//Part/Staff[@id='{staff_id}']/defaultClef"):
+                    default.text = clef_type
             # A treble staff that turns out to be a tenor part was read an octave
             # high: the notes sit where an 8vb clef puts them but were taken at
             # face value. Marking the clef alone would leave the practice track

@@ -73,3 +73,53 @@ def test_without_a_voicing_the_old_guess_still_runs():
     info = detect_part_types(_score([TREBLE, TREBLE, BASS, BASS]))
     assert all(v.get("part_name") for v in info.values())
     assert "octave_down" not in info[1]        # the guess never moves anything
+
+
+def _score_with_part_clefs(staves):
+    """Like `_score`, but each clef lives only in the part's definition (#521).
+
+    `staves` is a list of (where, clef, [pitches]); `where` is "default" for
+    `Part/Staff/defaultClef` or "instrument" for `Part/Instrument/clef`.
+    """
+    root = etree.Element("museScore")
+    score = etree.SubElement(root, "Score")
+    for i, (where, clef_type, _) in enumerate(staves, start=1):
+        part = etree.SubElement(score, "Part")
+        part_staff = etree.SubElement(part, "Staff", id=str(i))
+        instrument = etree.SubElement(part, "Instrument")
+        if where == "default":
+            etree.SubElement(part_staff, "defaultClef").text = clef_type
+        else:
+            etree.SubElement(instrument, "clef").text = clef_type
+    for i, (_, _, pitches) in enumerate(staves, start=1):
+        staff = etree.SubElement(score, "Staff", id=str(i))
+        measure = etree.SubElement(staff, "Measure")
+        for p in pitches:
+            chord = etree.SubElement(measure, "Chord")
+            etree.SubElement(etree.SubElement(chord, "Note"), "pitch").text = str(p)
+    return root
+
+
+def test_an_octave_clef_only_in_default_clef_is_not_moved_again():
+    """The #521 score: G8vb only in defaultClef, tenor pitches already sound right."""
+    root = _score_with_part_clefs([("default", "G8vb", [52, 64, 67]),
+                                   ("default", "G8vb", [50, 60, 64]),
+                                   ("default", "F", [40, 50, 55])])
+    info = detect_part_types(root, "men")
+    assert _named(info) == ["T1", "T2", "B1"]
+    assert [v["clef_type"] for v in info.values()] == ["G8vb", "G8vb", "F"]
+    assert not any(v["octave_down"] for v in info.values())
+
+
+def test_a_bass_clef_only_in_the_instrument_is_a_bass():
+    root = _score_with_part_clefs([("instrument", "G8vb", [52, 64, 67]),
+                                   ("instrument", "F", [40, 50, 55])])
+    assert _named(detect_part_types(root, "men")) == ["T1", "B1"]
+
+
+def test_without_a_voicing_the_default_clef_is_read_too():
+    root = _score_with_part_clefs([("default", "G", [64, 72, 76]),
+                                   ("default", "F", [40, 50, 55])])
+    info = detect_part_types(root)
+    assert [v["clef_type"] for v in info.values()] == ["G", "F"]
+    assert info[2]["part_name"] == "Bass"
