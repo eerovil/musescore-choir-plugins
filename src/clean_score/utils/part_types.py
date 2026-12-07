@@ -65,6 +65,34 @@ def staff_clef(root: etree._Element, staff: etree._Element) -> Optional[str]:
     return text(staff.find(".//Clef/concertClefType"))
 
 
+def pin_start_clefs(root: etree._Element) -> int:
+    """Write each staff's starting clef into its first bar when only its part says it.
+
+    A staff that keeps its clef only in `defaultClef` or the instrument's `clef`
+    (#521) loses track of it once Clean renumbers the staves and splits the parts:
+    the split copies the part definition, so two output staves would share one
+    definition and a MuseScore 4 save (no ids there) could no longer be matched at
+    all. Read on the input, before any of that, and put in the first bar, the clef
+    travels with the music like any printed one. Returns how many were pinned.
+    """
+    pinned = 0
+    for staff in root.findall(".//Score/Staff"):
+        first = staff.find("Measure")
+        if first is None or first.find(".//Clef") is not None:
+            continue
+        voice = first.find("voice")
+        kind = next((el.text.strip() for el in part_clef_elements(root, staff)
+                     if el.text and el.text.strip()), None)
+        if voice is None or not kind:
+            continue
+        clef = etree.Element("Clef")
+        etree.SubElement(clef, "concertClefType").text = kind
+        etree.SubElement(clef, "transposingClefType").text = kind
+        voice.insert(0, clef)
+        pinned += 1
+    return pinned
+
+
 def _forced_part_types(root: etree._Element, voicing: str) -> dict:
     """Name the staves from the voicing instead of guessing from pitch.
 

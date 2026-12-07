@@ -146,11 +146,76 @@ def test_a_later_clef_change_does_not_overrule_the_default_clef():
     assert _named(detect_part_types(root, "men")) == ["B1"]
 
 
-def test_an_instrument_only_clef_is_marked_when_the_staff_moves_down():
-    """Moving the notes down without marking the clef would leave them an octave low."""
-    from src.clean_score.utils.part_types import part_clef_elements
-    root = _score_with_part_clefs([("instrument", "G", [66, 74, 82])])
-    info = detect_part_types(root, "men")
-    assert info[1]["octave_down"]
-    staff = root.find("Score/Staff")
-    assert [el.tag for el in part_clef_elements(root, staff)] == ["clef"]
+# --- Through the whole Clean (#521 review): the clef must survive the renumbering
+# and the part split, which is where a clef kept on the part used to get lost.
+
+def _bar(*voices, head=""):
+    body = "".join(
+        f"<voice>{head if i == 0 else ''}{''.join(f'<Chord><durationType>whole</durationType><Note><pitch>{p}</pitch><tpc>14</tpc></Note></Chord>' for p in v)}</voice>"
+        for i, v in enumerate(voices))
+    return f"<Measure>{body}</Measure>"
+
+
+TIME = "<TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>"
+
+
+def _clean(tmp_path, xml, voicing="men"):
+    from src.clean_score.main import main
+    src, out = tmp_path / "in.mscx", tmp_path / "out.mscx"
+    src.write_text(xml)
+    main(str(src), str(out), interactive=False, voicing=voicing)
+    root = etree.parse(str(out)).getroot()
+    staves = []
+    for staff in root.findall("Score/Staff"):
+        clefs = [c.findtext("concertClefType") for c in staff.iter("Clef")]
+        pitches = [int(p.text) for p in staff.iter("pitch")]
+        staves.append((clefs, pitches))
+    return root, staves
+
+
+def test_clean_keeps_two_staves_of_one_part_in_their_instrument_clefs(tmp_path):
+    """One part, two staves, each clef only in the instrument: T split, B kept."""
+    xml = ('<museScore version="3.02"><Score><Part><Staff id="1"/><Staff id="2"/>'
+           '<trackName>Men</trackName><Instrument><clef staff="1">G8vb</clef>'
+           '<clef staff="2">F</clef></Instrument></Part>'
+           f'<Staff id="1">{_bar([64], [60], head=TIME)}</Staff>'
+           f'<Staff id="2">{_bar([48], head=TIME)}</Staff></Score></museScore>')
+    _, staves = _clean(tmp_path, xml)
+    assert staves == [(["G8vb"], [64]), (["G8vb"], [60]), (["F"], [48])]
+
+
+def test_clean_reads_a_musescore_4_default_clef_by_position(tmp_path):
+    """No ids on the part staves; the split tenor staff must not take the bass's clef."""
+    xml = ('<museScore version="4.70"><Score>'
+           '<Part><Staff><defaultClef>G8vb</defaultClef></Staff><trackName>T</trackName>'
+           '<Instrument/></Part>'
+           '<Part><Staff><defaultClef>F</defaultClef></Staff><trackName>B</trackName>'
+           '<Instrument/></Part>'
+           f'<Staff id="1">{_bar([64], [60], head=TIME)}</Staff>'
+           f'<Staff id="2">{_bar([48], head=TIME)}</Staff></Score></museScore>')
+    _, staves = _clean(tmp_path, xml)
+    assert staves == [(["G8vb"], [64]), (["G8vb"], [60]), (["F"], [48])]
+
+
+def test_clean_leaves_a_later_clef_change_as_printed(tmp_path):
+    xml = ('<museScore version="3.02"><Score>'
+           '<Part><Staff id="1"><defaultClef>F</defaultClef></Staff><trackName>B</trackName>'
+           '<Instrument/></Part>'
+           f'<Staff id="1">{_bar([45], head=TIME)}'
+           f'{_bar([60], head="<Clef><concertClefType>G8vb</concertClefType></Clef>")}'
+           '</Staff></Score></museScore>')
+    _, staves = _clean(tmp_path, xml)
+    assert staves == [(["F", "G8vb"], [45, 60])]
+
+
+def test_clean_marks_an_instrument_only_treble_tenor_and_moves_it_down(tmp_path):
+    """A plain G tenor is moved down an octave, and the clef it shows says so."""
+    xml = ('<museScore version="3.02"><Score>'
+           '<Part><Staff id="1"/><trackName>T</trackName><Instrument><clef>G</clef>'
+           '</Instrument></Part>'
+           '<Part><Staff id="2"/><trackName>B</trackName><Instrument><clef>F</clef>'
+           '</Instrument></Part>'
+           f'<Staff id="1">{_bar([76], head=TIME)}</Staff>'
+           f'<Staff id="2">{_bar([48], head=TIME)}</Staff></Score></museScore>')
+    _, staves = _clean(tmp_path, xml)
+    assert staves == [(["G8vb"], [64]), (["F"], [48])]
