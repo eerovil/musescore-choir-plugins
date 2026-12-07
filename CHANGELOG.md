@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Clean**: a MuseScore file whose clef is set only on the part, not in the first
+  bar, is read with that clef. Tenors in an octave-down treble clef no longer come out
+  an octave too low, and a bass clef set that way is no longer taken for a tenor. (#521)
 - **Publish**: the published score shows reminder accidentals. The first note of a
   note name in a bar gets a sign when that name, in any octave on the same staff, had
   another accidental the last bar it was sung in (G natural, then the key's G sharp

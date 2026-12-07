@@ -13,7 +13,7 @@ from typing import Dict, List, Set, Optional
 from .utils.globals import GLOBALS
 
 from .utils.missing_ties import add_missing_ties
-from .utils.part_types import detect_part_types
+from .utils.part_types import detect_part_types, pin_start_clefs
 from .utils.reversed_voices import (
     find_reversed_voices_by_staff_measure,
 )
@@ -265,6 +265,10 @@ def main(
     if not staffs:
         raise ValueError("No Staff elements found in the input XML.")
 
+    # A clef set only on the part goes into the first bar before the staves are
+    # renumbered and split, so it follows the music (#521).
+    pin_start_clefs(root)
+
     # Repair OCR measures that dropped a tuplet bracket present on a parallel voice,
     # before any split/rebuild copies the (broken) notes. Only malformed voices with a
     # matching donor tuplet are touched.
@@ -490,7 +494,9 @@ def main(
         if staff_id in part_types:
             clef_type: Optional[str] = part_types[staff_id].get("clef_type", None)
             if clef_type is not None:
-                clef = staff.find(".//Clef")
+                # Only the clef the staff starts in: a later change is printed.
+                first = staff.find("Measure")
+                clef = first.find(".//Clef") if first is not None else None
                 if clef is not None:
                     concert_clef_type = clef.find(".//concertClefType")
                     if concert_clef_type is not None:

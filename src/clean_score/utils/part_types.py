@@ -6,6 +6,8 @@ from lxml import etree
 import logging
 from typing import List, Optional
 
+from .utils import part_staff_ids
+
 logger = logging.getLogger(__name__)
 
 
@@ -15,6 +17,80 @@ VOICINGS = {
     "women": ("Soprano", "Alto"),
     "mixed": ("Soprano", "Alto", "Tenor", "Bass"),
 }
+
+
+def part_clef_elements(root: etree._Element, staff: etree._Element) -> list:
+    """The elements in a staff's part definition that set its clef, best first.
+
+    `Part/Staff/defaultClef`, then the instrument's `clef` for that staff (which
+    may name it by its 1-based place in the part with `staff="N"`). The part is
+    found through `part_staff_ids`, since a MuseScore 4 save writes no id on a
+    part's own `<Staff>`.
+    """
+    score = root if root.tag == "Score" else root.find(".//Score")
+    if score is None:
+        return []
+    sid = staff.get("id")
+    for part, owned in zip(score.findall("Part"), part_staff_ids(score)):
+        if sid not in owned:
+            continue
+        place = owned.index(sid)
+        found = []
+        stubs = part.findall("Staff")
+        if place < len(stubs):
+            found.extend(stubs[place].findall("defaultClef"))
+        found.extend(c for c in part.iterfind("Instrument/clef")
+                     if c.get("staff", "1") == str(place + 1))
+        return found
+    return []
+
+
+def staff_clef(root: etree._Element, staff: etree._Element) -> Optional[str]:
+    """The clef a staff starts in, or None when the score does not say.
+
+    A `Clef` in the staff's first bar wins. A score that writes none there (a
+    MuseScore file whose staff keeps its clef only in the part's definition,
+    #521) says it in `defaultClef` or the instrument's `clef`. A clef change later
+    in the piece is not the part's clef, so it counts only when nothing else says.
+    """
+    def text(el):
+        return el.text.strip() if el is not None and el.text and el.text.strip() else None
+
+    first = staff.find("Measure")
+    if first is not None and text(first.find(".//Clef/concertClefType")):
+        return text(first.find(".//Clef/concertClefType"))
+    for el in part_clef_elements(root, staff):
+        if text(el):
+            return text(el)
+    return text(staff.find(".//Clef/concertClefType"))
+
+
+def pin_start_clefs(root: etree._Element) -> int:
+    """Write each staff's starting clef into its first bar when only its part says it.
+
+    A staff that keeps its clef only in `defaultClef` or the instrument's `clef`
+    (#521) loses track of it once Clean renumbers the staves and splits the parts:
+    the split copies the part definition, so two output staves would share one
+    definition and a MuseScore 4 save (no ids there) could no longer be matched at
+    all. Read on the input, before any of that, and put in the first bar, the clef
+    travels with the music like any printed one. Returns how many were pinned.
+    """
+    pinned = 0
+    for staff in root.findall(".//Score/Staff"):
+        first = staff.find("Measure")
+        if first is None or first.find(".//Clef") is not None:
+            continue
+        voice = first.find("voice")
+        kind = next((el.text.strip() for el in part_clef_elements(root, staff)
+                     if el.text and el.text.strip()), None)
+        if voice is None or not kind:
+            continue
+        clef = etree.Element("Clef")
+        etree.SubElement(clef, "concertClefType").text = kind
+        etree.SubElement(clef, "transposingClefType").text = kind
+        voice.insert(0, clef)
+        pinned += 1
+    return pinned
 
 
 def _forced_part_types(root: etree._Element, voicing: str) -> dict:
@@ -32,8 +108,7 @@ def _forced_part_types(root: etree._Element, voicing: str) -> dict:
         # counting it would shift the split and hand a name to a click track.
         if staff.find(".//Note") is None:
             continue
-        clef = staff.find(".//Clef/concertClefType")
-        kind = (clef.text.strip() if clef is not None and clef.text else "G")
+        kind = staff_clef(root, staff) or "G"
         (bass if kind.startswith("F") else treble).append((int(staff.get("id", "0")), kind))
 
     def split(staves, upper, lower):
@@ -93,12 +168,9 @@ def detect_part_types(root: etree._Element, voicing: Optional[str] = None) -> No
     any_f_clef: bool = False
     # First pass: Find F clefs
     for staff in root.findall(".//Score/Staff"):
-        clef: Optional[etree._Element] = staff.find(".//Clef")
-        if clef is not None and clef.find(".//concertClefType") is not None:
-            clef_type: str = clef.find(".//concertClefType").text.strip()
-            if clef_type == "F":
-                any_f_clef = True
-                break
+        if staff_clef(root, staff) == "F":
+            any_f_clef = True
+            break
 
     logger.debug(f"Any F clef found: {any_f_clef}")
     # F clefs are male voices, either T, "Men", or "Baritone" or "Bass"
@@ -106,11 +178,7 @@ def detect_part_types(root: etree._Element, voicing: Optional[str] = None) -> No
     part_info = {}
 
     for staff in root.findall(".//Score/Staff"):
-        clef: Optional[etree._Element] = staff.find(".//Clef")
-        clef_type = None
-        if clef is not None and clef.find(".//concertClefType") is not None:
-            clef_type: str = clef.find(".//concertClefType").text.strip()
-
+        clef_type = staff_clef(root, staff)
         if clef_type is None:
             clef_type = "G"  # Default to G clef if not found
 
