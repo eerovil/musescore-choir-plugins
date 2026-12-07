@@ -5,6 +5,13 @@ import os
 # already set.
 os.environ["REMOTE_RUNNER"] = ""
 
+# Nor ask this host's AgentDeck for a heavy slot (#523): the same .env names it, and a
+# full run queued as an AgentDeck job already holds the slot, so a read under
+# heavy_slot waited on its own job until the queue stopped it. A test that wants the
+# deck sets these itself with monkeypatch.
+os.environ["AGENTDECK_URL"] = ""
+os.environ["AGENTDECK_API_URL"] = ""
+
 
 # The graphics card's lock and the singer's song locks (#510) live under the home; a test
 # must not take or wait for the host's real ones.
