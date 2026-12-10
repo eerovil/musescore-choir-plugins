@@ -390,6 +390,9 @@ def sung_order(bars, points):
 
 def place(songs, order, heard, usual, hints={}):
     """decode() twice, the first time coarsely for the keys, the late rules, and each song's sung_to and form."""
+    for s in {s for s in order if hints.get(s)}:
+        if len(hints[s]["bars"]) != (n := len(score(songs, s, FPS)[1])):  # made from another version of the score
+            print(f"{s}: its hint has {len(hints[s]['bars'])} bars and the score {n}; left out", file=sys.stderr); hints = {**hints, s: None}
     keys = [r.get("key", 0) for r in decode(songs, order, heard, red=COARSE, hints=hints)]
     rows = [r if r["start"] is None else capped(r, songs, heard, usual.get(r["slug"]), hints.get(r["slug"]))
             for r in decode(songs, order, heard, keys, hints=hints)]

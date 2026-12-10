@@ -138,3 +138,9 @@ def test_the_sung_order_names_bars_as_align_py_does():
     assert L.sung_order(bars([*range(10), *range(10)]), plain) == "1-10,1-10"
     twice = points([0, 1, 2, 0, 1, 2, 3])  # written out with its repeat: bars count in play order
     assert L.sung_order(bars([0, 1, 2, 3, 4, 5, 6, 3, 4, 5, 6]), twice) == "1-7,4-7"
+
+
+def test_a_hint_made_from_another_version_of_the_score_is_left_out(song, capsys):
+    heard = sung([(b, 2) for b in range(6)]); hint = dict(jumps=[[6, 0]], starts=[], ends=[], bars=[2.0] * 7)
+    assert L.place(song, ["own"], heard, {"own": 6}, {"own": hint}) == L.place(song, ["own"], heard, {"own": 6})
+    assert "own: its hint has 7 bars and the score 6" in capsys.readouterr().err

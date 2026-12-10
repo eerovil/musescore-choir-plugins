@@ -50,3 +50,9 @@ def test_a_folder_keeps_its_own_bars_and_a_missing_score_stops_the_run(tmp_path)
     assert find.collect([str(d)], str(tmp_path / "to")) == ["01-song"] and (tmp_path / "to/01-song/timing.json").read_text() == '{"own": 1}'
     assert find.bars_of(str(d / "score.mid"))["points"] == [[pytest.approx(2.1 * i, abs=.01), i, 0.0] for i in range(6)]
     with pytest.raises(SystemExit, match="no such file"): find.collect([str(tmp_path / "gone.mid")], str(tmp_path / "to"))
+
+
+def test_bars_of_a_midi_file_follow_a_time_signature_in_eighths(tmp_path):
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    pm.time_signature_changes.append(pretty_midi.TimeSignature(6, 8, 0)); part.notes.append(pretty_midi.Note(90, 60, 0, 6)); pm.write(str(tmp_path / "a.mid"))
+    assert [p[0] for p in find.bars_of(str(tmp_path / "a.mid"))["points"]] == pytest.approx([0, 1.5, 3, 4.5], abs=.01)
