@@ -20,7 +20,7 @@ score time to recording time. It prints the bar lengths so a wild bar (a pause, 
 The score starts where the singing starts, not at the cut's start: a quiet lead-in would
 otherwise be matched to the first notes and set them moving early. With more than one verse,
 each verse is lined up on its own between the breaths the choir takes between them, so the
-score waits through the pause (eeron-omat-taskit#344: Kevätsointuja ran on into the next verse).
+score waits through the pause instead of running on into the next verse (eeron-omat-taskit#344).
 When no such pause shows near where a verse should end, the verses are lined up together.
 Inside a verse the score may also stand still through a pause or a soft interlude it lacks,
 and a sung beat in a silent pause moves to where the singing resumes (eeron-omat-taskit#357).
@@ -56,22 +56,22 @@ warnings.filterwarnings("ignore")
 SR, HOP = 22050, 512
 FPS = SR / HOP
 # How loud (dB under the cut's loudest moment) counts as singing; the breaths between verses
-# measured -32 to -47 dB on Kevätkonsertti 2025, the singing above -25.
+# measured -32 to -47 dB on one concert, the singing above -25.
 QUIET_DB = -30
 APPLAUSE_FLATNESS = 0.06
 APPLAUSE_MIN = 1.5  # seconds
 QUIET_MIN = 0.4   # seconds of quiet that make a pause between verses
 # Seconds of pause expected between two songs. On three concerts' 45 cuts the pause after a
-# song's end measured 2.0 s or more, except where the next song started at once (0.1 s); a cut
-# that stopped after the first of three rounds of a song had 0.6 s (Es ist ein Ros, Eero #344).
+# song's end measured 2.0 s or more, except where the next song started at once; a cut that
+# stopped between two rounds of one song had well under a second (Eero, eeron-omat-taskit#344).
 PAUSE_MIN = 1.5
 LOOK = 8.0  # seconds read past each end of the cut to find that pause
-SILENCE_WEIGHT = 0.7  # 0.7 and 1.5 gave the same path on Ankarata
+SILENCE_WEIGHT = 0.7  # 0.7 and 1.5 gave the same path on a song sung almost as speech
 # Two bars at a time sung over PIECE_FACTOR times faster or slower than the song's own speed. On
 # eeron-omat-taskit#344's cuts Eero listened to, the right ones had 0-2% of such pieces too fast and
 # 0-6% too slow (single pauses); the cuts with a problem had 10-34% too fast or 26-40% too slow
-# (a missing repeat, a wrong --verses, an interlude, a badly lined-up start). Two Kyries sung faster
-# in one section than printed had 21-28% too fast: Eero wants those asked too. Eero chose separate
+# (a missing repeat, a wrong --verses, an interlude, a badly lined-up start). A song sung faster
+# in one section than printed goes over the limit too: Eero wants those asked as well. Eero chose separate
 # limits for fast and slow; the values sit between the two groups.
 PIECE_FACTOR = 1.5
 FAST_SHARE, SLOW_SHARE = 0.06, 0.15
@@ -80,14 +80,14 @@ SHORT, LONG = 0.25, 3.0  # of a bar's length at the song's own speed
 MAX_FRAMES = 6000  # one DTW of more than this many frames a side is pooled down: its matrices
                    # grow with the square, and an 8-minute song needed about 4 GB at full rate
 
-# Pauses and interludes the score lacks (eeron-omat-taskit#357: Psalmi 23 bar 20, Herää Suomi
-# bar 35, Varpunen jouluaamuna's piano interludes). Besides the steps at half to double speed the
+# Pauses and interludes the score lacks (eeron-omat-taskit#357): a stop inside a line, a
+# piano between the lines. Besides the steps at half to double speed the
 # score may hold still while the recording goes on: at HOLD_COST per recording frame in singing,
 # free in a pause. Moving the score on through a pause where it has notes costs ADV_PAUSE per frame,
 # so the notes wait for the singing. A pause is a dip DIP_DB under the singing around it (+-6 s)
 # or a run under QUIET_DB, each for DIP_MIN s. Tried on 21 of #344's cuts Eero had judged: these
 # values kept the 12 right ones within the two-bar check and moved the bars at the four spots to
-# where the singing resumes; dropping the pauses from the score instead broke Psalmi 23.
+# where the singing resumes; dropping the pauses from the score instead broke one of them.
 HOLD_COST, HOLD_PAUSE = 0.3, 0.0
 ADV_PAUSE = 0.5
 DIP_DB, DIP_MIN = 12, 0.8
@@ -96,34 +96,33 @@ STOP_EARLY = 0.2
 STOP_QUIET, STOP_SHARE, STOP_BACK = 0.3, 0.3, 0.2
 # A soft dip may start on a softly held chord, long before the choir is silent: the stop starts at most
 # STOP_DECAY s before the dip's first frame under QUIET_DB (and STOP_EARLY more, as for every soft dip).
-# Joulun kellot's bars 14 and 23 close on
-# such a chord; it counted as silence, and its notes were moved to the stop's end, up to 2 s late
+# Without this, a bar that closes on
+# such a chord had it counted as silence, and its notes were moved to the stop's end, seconds late
 # (Eero's field test, eeron-omat-taskit#358).
 STOP_DECAY = 0.4
 # The score moves on through a pause of up to HELD_PAUSE s at no cost also where every note has been held
 # for HELD_AFTER s: the choir may stop on a long note early. Paying ADV_PAUSE there put the rest of that
-# chord after the pause, and the next bar came 0.3-0.8 s late (the same two bars). In a longer pause or
+# chord after the pause, and the next bar came late too. In a longer pause or
 # interlude the held chord waits as before.
 HELD_AFTER, HELD_PAUSE = 0.4, 2.5
 # A bar that starts this soon after a stop still waits through it: the bar before ends where the
-# singing stops. Sydämeni laulu's bars 5 and 29 started 0.3-0.5 s after the sound had come back over
-# QUIET_DB; their own starts stay where the notes put them.
+# singing stops. A bar may start up to half a second after the sound has come back over
+# QUIET_DB; its own start stays where the notes put it.
 STOP_AFTER = 0.5
-# Bars whose notes tell little about where they are sung (eeron-omat-taskit#358). Jouluhymni's bars
-# 6-9 share their chords, and the line-up put the one chord that differs (bar 7's second half) a bar
-# late: bar 7 got 1.4 s and bar 9 3.8 s where the choir sang each in about 2.5 s. A bar's clarity is,
+# Bars whose notes tell little about where they are sung (eeron-omat-taskit#358). When
+# neighbouring bars share their chords, the line-up can put the one chord that differs a bar late:
+# one bar then goes by in half its time and another takes double, though the choir held its tempo. A bar's clarity is,
 # over its sung frames, how much better the score matches where the line-up put it (within a quarter
 # bar) than anywhere half a bar to one and a half bars away. A run of bars under UNCLEAR is spread
 # evenly, by score time, between the clear bars around it: the tempo around them holds (Eero chose
-# this, 2026-12-07). Never a bar with a stop in it, nor a run at the cut's start or end. On #357's 21
-# cuts and Jouluhymni at -0.04 the two-bar check answered the same on all 22, Jouluhymni's bars 7-9
-# got 2.54 s each, and the most any other cut's point moved was 0.98 s; at -0.03 more bars moved
-# (Ilmestys up to 2.6 s) with nothing that needed it.
+# this, 2026-12-07). Never a bar with a stop in it, nor a run at the cut's start or end. On 22
+# cuts at -0.04 the two-bar check answered the same on all, the song this was made for went even,
+# and the most any other cut's point moved was 0.98 s; at -0.03 more bars moved, and further,
+# with nothing that needed it.
 UNCLEAR = -0.04
 # A change of tempo must pay for itself (Eero, 2026-12-09). The path's steps make any speed from half to
-# double free, so the line-up followed every small gain: Matkustaja's bar 69 (Kevätkonsertti 2022)
-# went through two beats at 1.7 times its speed and the next three at 0.6, in a bar of the right
-# length. A bar line is now a place where the tempo may change only when the music before and after
+# double free, so the line-up followed every small gain: it could rush some beats of a bar and
+# drag the rest, in a bar of the right length. A bar line is now a place where the tempo may change only when the music before and after
 # it, sung at one tempo instead, would match worse by over TEMPO_GAIN (cosine distance times seconds
 # of recording). On 286 published cuts, with it and without: the mean of each cut's median step of
 # tempo from bar to bar went from 12.5% to 3.1%, the score notes that moved over 0.15 s landed
@@ -131,9 +130,8 @@ UNCLEAR = -0.04
 # of 265 cuts, and no cut's ASK lines changed. At 0.03 (with short pauses kept in both steps) more
 # cuts improved (231 of 265), but the tempo changed half as much again (4.8%); at 0.5 the gain was gone.
 TEMPO_GAIN = 0.1
-# A choir may sink on the way: Hymne (Sibelius 2015) was sung a half step higher for its first 75 s than
-# after them, and lined up in the one key that fits most of the song, its bar 9 went by in half its time
-# (Eero's field test, eeron-omat-taskit#358). The key moves a half step where the match gets over
+# A choir may sink on the way: lined up in the one key that fits most of the song, a bar sung
+# before it sank could go by in half its time (Eero's field test, eeron-omat-taskit#358). The key moves a half step where the match gets over
 # KEY_GAIN better, in TEMPO_GAIN's units, and at most KEY_FAR half steps from the song's main key.
 KEY_GAIN, KEY_FAR = 2.0, 2
 # A wait the line-up paid HOLD_COST for, this long in seconds, keeps its bar as a stop does: through
@@ -260,8 +258,8 @@ def stretch(m: np.ndarray, n: int) -> np.ndarray:
 
 def with_silence(chroma: np.ndarray, silent: np.ndarray) -> np.ndarray:
     """The chroma with a 13th row for silence: where the whole choir rests in the score, the
-    recording must be quiet too. In a song sung almost as speech the chroma alone drifted 14 s
-    off in Ankarata sotaa viinaa vastaan (eeron-omat-taskit#344); with the rests 1-3 s."""
+    recording must be quiet too. In a song sung almost as speech the chroma alone drifted
+    far off, and much less with the rests (eeron-omat-taskit#344)."""
     n = min(chroma.shape[1], len(silent))
     c = librosa.util.normalize(chroma[:, :n] + 1e-6, norm=2, axis=0)
     return np.vstack([c * (1 - silent[:n]), SILENCE_WEIGHT * silent[:n]])
@@ -310,9 +308,9 @@ def in_form(form: str, timing: dict, M1: np.ndarray, rests: np.ndarray, error) -
     """The score in the order form gives ("1-24,9-24"): its timing points, chroma and rests laid
     end to end, each bar keeping its own number; rests may have more rows than one. Bars count as the site numbers them. On a score
     with its own repeats (song-app writes them out in play order, so a bar number names two
-    places) they count in play order instead, as the practice loop steps: Es ist ein Ros has 15
-    printed bars and plays 20, and "1-20,4-20,4-20" sings played bars 4-20 twice more
-    (eeron-omat-taskit#358, Joulukonsertti 2017)."""
+    places) they count in play order instead, as the practice loop steps: where bars 1-2 are printed
+    once and played twice before bars 3-4, "1-6,3-6" sings played bars 3-6 once more
+    (eeron-omat-taskit#358)."""
     pts = timing["points"]
     bars = [m for s, m, b in pts if b == 0.0]
     if len(set(bars)) < len(bars):
@@ -332,7 +330,8 @@ def in_form(form: str, timing: dict, M1: np.ndarray, rests: np.ndarray, error) -
         if not (lo in starts and hi in starts and lo <= hi):
             error(f"--form: {part!r} must run forward inside bars 1-{len(starts)}")
         s0 = starts[lo]
-        s1 = starts.get(hi + 1, timing["duration"])
+        # up to the next bar there is: the print may skip a number
+        s1 = min((s for (s, m, b), q in zip(pts, key) if q > hi), default=timing["duration"])
         points += [[off + s - s0, m, b] for (s, m, b), q in zip(pts, key) if lo <= q <= hi]
         cols.append(np.arange(int(round(s0 * FPS)), int(round(s1 * FPS))))
         off += s1 - s0
@@ -343,10 +342,9 @@ def in_form(form: str, timing: dict, M1: np.ndarray, rests: np.ndarray, error) -
 def odd_bars(lengths: list[float], score_lengths: list[float], per_pass: int = 0) -> tuple[list[int], list[int]]:
     """The bars (counted from 0) lined up to under SHORT or over LONG times their length at the
     song's own speed (the median): the score there met nothing that fits it, as an intro the
-    score lacks (Suomalainen rukous, eeron-omat-taskit#344), a wrong --verses or a wrong cut.
+    score lacks (eeron-omat-taskit#344), a wrong --verses or a wrong cut.
     A verse's last bar (every per_pass bars, and the song's last) is left out: the cut's end clips
-    its held note (Tonttumies, 0.2 s), or it holds the pause before the next verse (Finlandia-hymni,
-    #344)."""
+    its held note, or it holds the pause before the next verse."""
     sung, printed = np.array(lengths), np.array(score_lengths)
     inside = [i for i in range(len(sung) - 1) if not per_pass or (i + 1) % per_pass]
     ref = [i for i in inside if printed[i] > 0]  # verse ends' pauses would pull the median up
@@ -437,7 +435,7 @@ def _dtw(C, hold, adv, sung, D, S):
     """Dynamic time warping over the cost matrix C (score frames x recording frames) with the steps
     (1,1), (1,2), (2,1) and a hold (0,1): the recording goes on while the score stands, at hold[j].
     Every cell also pays its own cost: making a held frame free in a silent pause let the score
-    hold anywhere, and moved Psalmi 23 bar 21 back before its pause (#181's helper checks).
+    hold anywhere, and moved a bar back before its pause (#181's helper checks).
     A step that moves the score on costs adv[j] * sung[i] more, summed over the rows of adv and sung
     (newly sung notes, held ones). Returns the cost and the path.
     D (float64) and S (int8), C's shape, are work space the caller reuses from key to key: a new
@@ -503,13 +501,13 @@ def out_of_pauses(times: list[float], sings: list[bool], pauses: list[tuple[floa
     up in order. A pause is (from, end) or (from, end, where the singing stops). A point that closes
     a bar (closes[i]: the next point is the next bar's start, at the same score time) goes to where
     the singing stops when that start moves: the bar ends there and the player waits through the
-    stop, instead of creeping through it (Sydämeni laulu bars 10-11 and 12-13, Eero 2026-12-07);
+    stop, instead of creeping through it (Eero 2026-12-07);
     so does a resting one, whose rest is in the stop. A next start up to STOP_AFTER after the stop's
     end counts as in it, but stays where it is.
     With the points' score times (score), the points after a moved one up to its bar's end come no
     sooner than spread evenly by score time from where the singing resumes: after a long stop the
-    line-up rushed the first beats of a bar of repeated notes, half a bar too fast (Sydämeni laulu
-    bars 13 and 23, Eero 2026-12-07). A point it put later stays: there the notes told it where."""
+    line-up rushed the first beats of a bar of repeated notes, half a bar too fast (Eero
+    2026-12-07). A point it put later stays: there the notes told it where."""
     def stop_of(t: float, at_end: bool = False) -> tuple[float, float] | None:
         # a stop that holds t, else (at_end) the latest one that ended at most STOP_AFTER before it
         p = next((p for p in pauses if p[0] <= t < p[1]), None) or \
@@ -637,13 +635,13 @@ def one_tempo(times: list[float], score: list[float], starts: list[int], pauses:
 
 def stops(db: np.ndarray, P: np.ndarray, H: np.ndarray) -> list[tuple[float, float, float]]:
     """The pauses where the choir stops, in seconds (from, end, where the singing stops): the silent runs, and the soft dips that are
-    under QUIET_DB for STOP_QUIET s and STOP_SHARE of their length. Sydämeni laulu stops for about a
-    second after bar 1 and bar 2 (Eero 2026-12-07): too short to stay under QUIET_DB for DIP_MIN, so
-    its bars started in the stop before them; its stops were under it for 0.4-0.8 s, 36-67% of
-    each. A soft sung passage dips under it only briefly: 13-20% of 3-4 s in two cuts Eero had
-    judged right (J09, K14 in #357), whose sung beats it moved.
+    under QUIET_DB for STOP_QUIET s and STOP_SHARE of their length. A choir may stop for about a
+    second between bars (Eero 2026-12-07): too short to stay under QUIET_DB for DIP_MIN, so the next
+    bar started in the stop; the stops measured were under it for over a third of their length.
+    A soft sung passage dips under it only briefly, a fifth of its length at most in the cuts Eero
+    had judged right (eeron-omat-taskit#357).
     The stop ends where the sound first comes back over QUIET_DB for STOP_BACK s: a soft dip's own
-    end came 0.5 s after the singing had resumed in Suomen laulu (X01 in #357), and a dip may hold
+    end can come well after the singing has resumed (eeron-omat-taskit#357), and a dip may hold
     singing between two quiet runs (#182's helper checks); a silent run after that comeback is its
     own stop (#182's review). A soft dip's edges come from loudness
     smoothed over 0.3 s, so a span that starts with one starts STOP_EARLY sooner; a silent run's
@@ -829,7 +827,7 @@ def span_inputs(A_all, P_all, H_all, s0: float, e0: float, M1: np.ndarray, rests
     R = np.tile(rests, per)[lead:end]
     # The score stretched to the sung length first: the path's steps allow only half or double
     # speed around that, and a choir may sing a song much slower or faster than its marking
-    # (Jouluyö, juhlayö took 2.6 times the score's time, Eero 2026-12-06). The pauses the score
+    # (over twice the score's time, Eero 2026-12-06). The pauses the score
     # lacks are left out of that length: the score holds through them instead (#357).
     # The score's own rests are heard as quiet too: only the quiet past them is pause it lacks.
     paused = (P > 0) | (H > 0)
@@ -929,15 +927,15 @@ def main() -> None:
         if not 0 <= a.sung_from < end:
             ap.error(f"--sung-from must be at least 0 and before the singing ends ({end:.1f} s)")
         sung_from = a.sung_from
-    # An outro the score lacks (Suomalainen rukous, Eero #344) would stretch the last bars over it.
+    # An outro the score lacks (eeron-omat-taskit#344) would stretch the last bars over it.
     if a.sung_to is not None:
         if not sung_from < a.sung_to <= duration:
             ap.error(f"--sung-to must be after the singing starts ({sung_from:.1f} s) and inside the cut ({duration:.1f} s)")
         sung_to = a.sung_to
     spans = verse_spans(quiet, dt, sung_from, sung_to, a.verses, say)
     say(f"singing {sung_from:.1f}-{sung_to:.1f} s; " + ", ".join(f"{s:.1f}-{e:.1f}" for s, e in spans))
-    # A cut that starts or ends while the choir sings has lost its first or last notes (Finlandia's
-    # "Oi", Eero #344): the quiet and applause around a song are left out anyway, so cut wider.
+    # A cut that starts or ends while the choir sings has lost its first or last notes
+    # (Eero #344): the quiet and applause around a song are left out anyway, so cut wider.
     # Any sound in its first or last 0.3 s counts, even a short pickup; a cut with no singing at all
     # says that instead.
     calm, edge = quiet | applause, int(round(0.3 / dt))
@@ -951,7 +949,7 @@ def main() -> None:
             say("the cut ends while the choir sings: end it later, in the pause after the song")
         # Singing right outside a cut that starts and ends in a pause: the pause may be a breath
         # inside the song, with a verse or refrain more past it, and the score then goes wrong at
-        # the end (Es ist ein Ros, Eero #344). Or the next song starts at once. Only a person who
+        # the end (Eero #344). Or the next song starts at once. Only a person who
         # knows the song can tell which.
         before, after = pauses_around(a.concert, a.start, a.end)
         if calm[:edge].all() and before is not None and before < PAUSE_MIN:
@@ -967,7 +965,7 @@ def main() -> None:
     M1, rests = score_chroma(os.path.join(a.song, "score.mid"), dur)
     free = free_to_pass(os.path.join(a.song, "score.mid"), rests)
     if a.form is not None:
-        # A repeat of part of the song (Psallite, Jouluriemua, Ylioppilaslaulu; Eero #344): the score
+        # A repeat of part of the song (Eero #344): the score
         # is laid out in the sung order, and the rest runs as for one pass of it.
         timing, M1, (rests, free) = in_form(a.form, timing, M1, np.stack([rests, free]), lambda m: ap.error(m))
         dur, frames = timing["duration"], M1.shape[1]
@@ -1013,7 +1011,7 @@ def main() -> None:
         maps.append([u, r, lead / FPS, end / FPS, f, floor, ceil])
     # Between two spans, one verse's closing rests and the next one's opening rests share the
     # pause: split it in proportion to what each wants, so the score never runs back in time
-    # (Suomalainen rukous, an 11 s opening rest and a 1.5 s pause, eeron-omat-taskit#344).
+    # (a long opening rest after a short pause, eeron-omat-taskit#344).
     for n in range(len(maps) - 1):
         e0, s1 = spans[n][1], spans[n + 1][0]
         want_tail, want_head = tail / FPS * maps[n][4], head / FPS * maps[n + 1][4]
@@ -1121,7 +1119,7 @@ def main() -> None:
 # The cheap pass (eeron-omat-taskit#414): every song on every stretch of a concert, pooled to
 # TABLE_FRAMES a side, at the song's verse count by length and in every key, for its cost only.
 # 1500 is the coarsest pooling measured to keep the right song among a stretch's 5 cheapest on
-# every one-song stretch of four concerts (eeron-omat-taskit#414, E1-E3; the numbers are there).
+# every one-song stretch of four concerts (eeron-omat-taskit#414).
 TABLE_FRAMES = 1500
 _TABLE: dict = {}  # what the table's workers read, filled before they fork
 

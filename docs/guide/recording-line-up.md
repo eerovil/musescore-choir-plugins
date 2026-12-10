@@ -25,7 +25,7 @@ own between the pauses the choir takes between them; it prints where it found th
 each verse, or says it lined them up together when a pause was missing. Rests where the whole
 choir is silent are matched to quiet in the recording, which keeps a song sung almost as speech
 on track. The score is first stretched to the sung length, so a song sung much slower or
-faster than its marking still lines up. A pause or a softer interlude the score lacks (the choir stops, or a piano plays between lines) is usually waited through: the score holds there: the bar before it ends where the singing stops, also after a short stop of about a second, and notes the line-up put inside the stop start where the singing resumes; it prints the pauses it found (`pauses in`). Listen closely at two kinds: a pause in the middle of a bar (the beats in it wait, but the rest of the bar may still come early) and a soft interlude longer than about 11 s (only its ends are found). Where the notes tell little about where the choir is (bars that share their chords, as Jouluhymni's bars 6-9), the bars keep the tempo of the clear bars around them instead of following a weak match; it prints them (`kept the tempo through unclear bars`). That step leaves a bar with a stop in it, and unclear bars at the very start or end of the cut, as matched (eerovil/eeron-omat-taskit#358). After it, in the whole cut, the tempo changes at a bar line only where that makes the match clearly better (`TEMPO_GAIN`); otherwise the bars around it, and the beats in them, go at one even tempo. A bar with a stop, a breath between verses, a short pause of 0.25 s or more the score lacks, or a long wait in it is left out of both steps. A chord sung softly before a pause is not cut short: the pause starts where the sound ends. A choir often sinks (or rises) a half step on the way: the key may then move, at most two half steps from the one key that fits the whole song best, where that makes the match clearly better (`KEY_GAIN`), and the bars are lined up in the key sung there; it prints where (`the key moves`). The `cost` it prints stays the one of a single key. It prints the key the choir sang in and every bar's length: a bar much longer or
+faster than its marking still lines up. A pause or a softer interlude the score lacks (the choir stops, or a piano plays between lines) is usually waited through: the score holds there: the bar before it ends where the singing stops, also after a short stop of about a second, and notes the line-up put inside the stop start where the singing resumes; it prints the pauses it found (`pauses in`). Listen closely at two kinds: a pause in the middle of a bar (the beats in it wait, but the rest of the bar may still come early) and a soft interlude longer than about 11 s (only its ends are found). Where the notes tell little about where the choir is (bars that share their chords), the bars keep the tempo of the clear bars around them instead of following a weak match; it prints them (`kept the tempo through unclear bars`). That step leaves a bar with a stop in it, and unclear bars at the very start or end of the cut, as matched (eerovil/eeron-omat-taskit#358). After it, in the whole cut, the tempo changes at a bar line only where that makes the match clearly better (`TEMPO_GAIN`); otherwise the bars around it, and the beats in them, go at one even tempo. A bar with a stop, a breath between verses, a short pause of 0.25 s or more the score lacks, or a long wait in it is left out of both steps. A chord sung softly before a pause is not cut short: the pause starts where the sound ends. A choir often sinks (or rises) a half step on the way: the key may then move, at most two half steps from the one key that fits the whole song best, where that makes the match clearly better (`KEY_GAIN`), and the bars are lined up in the key sung there; it prints where (`the key moves`). The `cost` it prints stays the one of a single key. It prints the key the choir sang in and every bar's length: a bar much longer or
 shorter than its neighbours is a pause or a bad match. Listen to `check.wav`: the clicks on the
 right channel should fall on the bar lines.
 
@@ -39,7 +39,7 @@ before Eero has listened to it:
   it: give `--sung-to <seconds into the cut>` where the singing ends (try a few, keep the cleanest check).
   Only part of the song repeated (a missing repeat): give the sung order as `--form 1-24,9-24`,
   bars as the site numbers them, with `--verses 1`. On a score with its own repeats the bars count in
-  play order, as the practice loop steps: Es ist ein Ros has 15 printed bars and plays 20, and its Finnish part sung three times is `--form 1-20,4-20,4-20`.
+  play order, as the practice loop steps: where bars 1-2 are printed once and played twice before bars 3-4, `--form 1-6,3-6` sings played bars 3-6 once more.
   The form is kept in the published cut's `timing.json` (`check.form`), so the next cut of the song can
   try it again. Ask Eero the order when the score does not
   show it; try the ones he names and keep the cleanest check. A verse's last bar is left out of this check: it may hold
@@ -47,7 +47,7 @@ before Eero has listened to it:
 - `--keys=-3,-2,-1,0,1,2,3` tries only those keys (semitones from the printed key, as the check's
   `transpose`) instead of all 12, which makes a run faster. A song sung in a key off the list gets a
   worse fit, so a cut by hand leaves it out. The list is for the key of the whole song: a choir that
-  starts at -3 and sinks is still followed to -4 (Sylvian joululaulu 2014).
+  starts in the lowest listed key and sinks is still followed below it.
 - `--no-audio` writes `timing.json` only, for a try nobody listens to: `audio.mp3` is made in a
   temporary folder and removed, and `check.wav` is not made. `timing.json` is the same byte for
   byte as without it.
@@ -56,12 +56,12 @@ before Eero has listened to it:
   count. A score squeezed or stretched over the wrong music (a missing repeat, an interlude, a
   wrong `--verses`, a start lined up badly) does this. On the cuts Eero listened to
   (eerovil/eeron-omat-taskit#344), the right ones had 0-2% too fast and 0-6% too slow, the ones
-  with a problem 10-34% too fast or 26-40% too slow. A section sung faster than printed asks too
-  (Kyrie, 21-28%): Eero wants to hear those.
+  with a problem 10-34% too fast or 26-40% too slow. A section sung faster than printed asks too:
+  Eero wants to hear those.
 
 Each off spot becomes a question for Eero, worded by its shape: 4 bars or more in a row steadily
-off ask whether that section is sung slower or faster ("Is varpunen-jouluaamuna sung slower from
-bar 17 to bar 27?"), a shorter slow spot whether a bar has a pause the score lacks, a shorter fast
+off ask whether that section is sung slower or faster ("Is <song> sung slower from
+bar 11 to bar 15?"), a shorter slow spot whether a bar has a pause the score lacks, a shorter fast
 one whether the line-up slips there. Over a limit the questions are `ASK:` lines; under it they
 are `listen:` lines that do not stop the publish: on the cuts Eero listened to, 7 of the 8 spots
 named were a small slip in the line-up or a pause the score does not have. They name the verse, the site's bar number

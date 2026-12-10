@@ -364,7 +364,7 @@ def all_unsung(rows, songs, heard, hints):
 def sung_to(r, db, flat):
     """Where the singing ends: the song's last bar may run on into applause that comes at once, so the
     first moment after it starts that is silent or noise. Before this, align.py stretched the last bars
-    over the applause (12 of one concert's 17 songs, up to 30 s; eeron-omat-taskit#426)."""
+    over the applause, in most songs of one concert (eeron-omat-taskit#426)."""
     B = [b[0] for b in r["bars"]]; bar = float(np.median(np.diff(B))) if len(B) > 1 else 2.0; a = B[-1]
     loud = np.percentile(db[int(B[0] * FPS):int(a * FPS) + 1], 70); w = np.ones(3) / 3
     i = int((a + .5 * min(bar, 2)) * FPS); last = min(len(db) - 1, int(min(max(r["end"], a + 1), a + max(6, 4 * bar)) * FPS))

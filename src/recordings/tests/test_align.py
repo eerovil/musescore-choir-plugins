@@ -30,6 +30,7 @@ if "NUMBA_CACHE_DIR" not in os.environ:
     os.environ["NUMBA_CACHE_DIR"] = tempfile.mkdtemp(prefix="align-test-numba.")
     atexit.register(shutil.rmtree, os.environ["NUMBA_CACHE_DIR"], ignore_errors=True)
 import align  # noqa: E402
+import place  # noqa: E402
 
 SR = 22050
 CHORDS = [[60, 64, 67], [65, 69, 72], [67, 71, 74], [57, 60, 64]]  # C, F, G, Am: each bar its own sound
@@ -157,7 +158,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_pause_the_score_lacks(self):
         """The choir stops for 2 s inside the song where the score runs on: the score holds, and the
-        next bar starts where the singing resumes (Psalmi 23 bar 20, eeron-omat-taskit#357)."""
+        next bar starts where the singing resumes (eeron-omat-taskit#357)."""
         v = sung(2.0)
         out, bars = run([silence(1), v[:int(4 * SR)], silence(2), v[int(4 * SR):], silence(1)], 1)
         self.assertNear(bars, [1, 3, 7, 9], within=0.3)
@@ -165,7 +166,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_interlude_the_score_lacks(self):
         """A softer interlude in other notes (a piano between verses' lines, 20 dB under the singing)
-        is waited through too (Varpunen jouluaamuna, #357)."""
+        is waited through too (#357)."""
         v = sung(2.0)
         out, bars = run([silence(1), v[:int(4 * SR)], tone([62, 66, 69], 3.0, loud=0.02), v[int(4 * SR):],
                          silence(1)], 1)
@@ -199,7 +200,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_rests_at_both_sides_of_a_short_pause(self):
         """A verse's closing rest and the next verse's opening rest share a pause too short for both:
-        the score never runs back in time (Suomalainen rukous, eeron-omat-taskit#344)."""
+        the score never runs back in time (eeron-omat-taskit#344)."""
         v = sung(2.0)[int(1.5 * SR):int(6.5 * SR)]  # bar 1's first 1.5 s and bar 4's last 1.5 s are rests
         out, points = run([silence(1), v, silence(1), v, silence(1)], 2, rest=1.5, tail=1.5, every=True)
         self.assertNotIn("no pause", out)
@@ -263,7 +264,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("the cut starts while the choir sings", out)
 
     def test_singing_just_outside_the_cut(self):
-        """A cut in a short breath, with singing on past it, asks for a person (Es ist ein Ros, #344)."""
+        """A cut in a short breath, with singing on past it, asks for a person (#344)."""
         # 1 s quiet, a verse (1-9 s), a 0.6 s breath, more singing (9.6-17.6 s), 3 s quiet
         parts = [silence(1), sung(2.0), silence(0.6), sung(2.0), silence(3)]
         out, _ = run(parts, 1, end=9.3)
@@ -283,7 +284,7 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("ASK:", out)
 
     def test_intro_the_score_lacks(self):
-        """An intro before the singing (Suomalainen rukous, #344): it asks, and --sung-from puts the
+        """An intro before the singing (#344): it asks, and --sung-from puts the
         score's opening rest there."""
         v = sung(2.0, rest=1.8, rest_bars=(0,))[int(1.8 * SR):]  # bar 1 is a rest but for its last 0.2 s
         parts = [silence(1), tone([62, 66, 69], 6), v, silence(1)]
@@ -297,10 +298,10 @@ class EndToEnd(unittest.TestCase):
                 run(parts, 1, rest=1.8, extra=("--sung-from", wrong))
 
     def test_outro_the_score_lacks(self):
-        """An outro after the singing (Suomalainen rukous, #344): --sung-to keeps the last bars on the
+        """An outro after the singing (#344): --sung-to keeps the last bars on the
         singing instead of stretching them over the outro."""
         # A made-up outro no longer pulls the last bar since pauses may hold the score (#181), but
-        # the real piano outro still did (bars 29-31 at 7-12 s), so this checks the option only.
+        # a real piano outro still did, so this checks the option only.
         parts = [silence(1), sung(2.0), tone([62, 66, 69], 6), silence(1)]
         t = {}
         out, bars = run(parts, 1, extra=("--sung-to", "9.0"), keep=t)
@@ -327,7 +328,7 @@ class EndToEnd(unittest.TestCase):
                 run(parts, 1, extra=("--sung-to", wrong))
 
     def test_part_of_the_song_repeated(self):
-        """Bars 3-4 sung again (Psallite, #344): --form lines the score up in that order, each bar
+        """Bars 3-4 sung again (#344): --form lines the score up in that order, each bar
         keeping its own number; a wrong order or one with --verses is refused."""
         again = np.concatenate([tone(c, 2.0) for c in CHORDS[2:]])
         parts = [silence(1), sung(2.0), again, silence(1)]
@@ -355,7 +356,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(M[0, round(8 * align.FPS)], round(4 * align.FPS))  # bar 3 again after bar 4
         self.assertEqual(len(r), M.shape[1])
         # a score with its own repeat (bars 1, 2, 1, 2, 3, 4): bars count in play order, so
-        # "1-6,3-6" sings the repeat and the end again (Es ist ein Ros, eeron-omat-taskit#358)
+        # "1-6,3-6" sings the repeat and the end again (eeron-omat-taskit#358)
         played = {"duration": 12.0, "points": [[2.0 * i, m, 0.0] for i, m in enumerate([0, 1, 0, 1, 2, 3])]}
         M2 = np.tile(np.arange(round(12 * align.FPS), dtype=float), (13, 1))
         t, M, r = align.in_form("1-6,3-6", played, M2, np.zeros(M2.shape[1]), self.fail)
@@ -367,6 +368,17 @@ class EndToEnd(unittest.TestCase):
         gap = {"duration": 6.0, "points": [[0.0, 0, 0.0], [2.0, 1, 0.0], [4.0, 3, 0.0]]}
         t, M, r = align.in_form("1-2,4-4", gap, M1, rests, self.fail)
         self.assertEqual([m for s, m, b in t["points"]], [0, 1, 3])
+        # a part that ends before the missing number ends where the next bar starts
+        ramp = np.tile(np.arange(round(6 * align.FPS), dtype=float), (13, 1))
+        bars = [[0.0, 0, 0], [2.0, 1, 1], [4.0, 1, 1], [6.0, 3, 2]]  # bar 2 sung twice, as place.py's row has it
+        for form, seconds in (("1-2,4-4", [0.0, 2.0, 4.0]), (place.sung_order(bars, gap["points"]), [0.0, 2.0, 2.0, 4.0])):
+            t, M, r = align.in_form(form, gap, ramp, ramp[0], self.fail)
+            self.assertEqual([p[0] for p in t["points"]], [2.0 * i for i in range(len(seconds))])
+            self.assertEqual(t["duration"], 2.0 * len(seconds))
+            f = round(2 * align.FPS)
+            self.assertLessEqual(abs(M.shape[1] - len(seconds) * f), len(seconds))
+            for i, s in enumerate(seconds):  # each bar's own sound, read at its middle
+                self.assertLessEqual(abs(M[0, int((2 * i + 1) * align.FPS)] - (s + 1) * align.FPS), 2)
         with self.assertRaises(SystemExit):
             align.in_form("1-3", gap, M1, rests, lambda m: sys.exit(m))
 
@@ -455,7 +467,7 @@ class Parts(unittest.TestCase):
 
     def test_stops(self):
         """A short dip that is mostly under QUIET_DB is a stop and ends where the sound comes back;
-        a soft passage that only touches QUIET_DB is not (Sydämeni laulu, J09 and K14 in #357)."""
+        a soft passage that only touches QUIET_DB is not (#357)."""
         f = int(align.FPS)
         db = np.full(10 * f, -10.0)
         P = np.zeros(10 * f)
@@ -489,7 +501,7 @@ class Parts(unittest.TestCase):
 
     def test_a_softly_held_chord_is_not_a_stop(self):
         """A bar's last chord held softly for 2 s before 1 s of silence: the stop starts just before the
-        silence, not where the chord went soft (Joulun kellot bars 14 and 23, #358)."""
+        silence, not where the chord went soft (#358)."""
         f = int(align.FPS)
         db, P = np.full(10 * f, -10.0), np.zeros(10 * f)
         P[2 * f:5 * f] = 1
@@ -543,9 +555,9 @@ class Parts(unittest.TestCase):
         lengths = [2, 5, 2, 2, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2.0]
         printed = [2.0] * 20
         fast, slow, _ = align.off_pieces(lengths, printed)
-        q = align.questions(fast, slow, lengths, printed, lambda i: f"bar {i + 1}", "varpunen")
+        q = align.questions(fast, slow, lengths, printed, lambda i: f"bar {i + 1}", "the song")
         self.assertEqual(q, ["Is there a pause the score lacks in bar 2? If not, the line-up slips there.",
-                             "Is varpunen sung slower from bar 11 to bar 15? If not, the score there sits on "
+                             "Is the song sung slower from bar 11 to bar 15? If not, the score there sits on "
                              "the wrong music.",
                              "Does the line-up slip at bar 5 to bar 6? They went by faster than the song's "
                              "own speed."])
@@ -637,7 +649,7 @@ class Parts(unittest.TestCase):
 
     def test_a_held_chord_may_stop_early(self):
         """Every bar's chord is let go 0.8 s before the bar ends: the next bar starts where the choir
-        does, and the silence belongs to the held chord (Joulun kellot, #358)."""
+        does, and the silence belongs to the held chord (#358)."""
         y = np.concatenate([np.concatenate([tone(c, 2.2), silence(0.9)]) for c in CHORDS])
         _, bars = run([silence(1), y, silence(1)], 1)
         np.testing.assert_allclose(bars, [1, 4.1, 7.2, 10.3], atol=0.25)
@@ -677,7 +689,7 @@ class Parts(unittest.TestCase):
         self.assertEqual(align.short_pauses(db, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], score, sings, 6.0), [])
 
     def test_one_tempo_inside_a_bar(self):
-        """Beats rushed and then dragged inside a bar of the right length go even (Matkustaja bar 69);
+        """Beats rushed and then dragged inside a bar of the right length go even (#358);
         beats the recording really holds stay."""
         m, _, _ = self.steady_song()
         score = [0.0, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0, 5.0, 6.0]
@@ -719,7 +731,7 @@ class Parts(unittest.TestCase):
 
 
 class SungKeys(unittest.TestCase):
-    """A choir that sinks or rises on the way (Hymne 2015, eeron-omat-taskit#358)."""
+    """A choir that sinks or rises on the way (eeron-omat-taskit#358)."""
 
     # Twelve bars, each its own chord, so that a wrong key fits nowhere
     BARS = [[60, 64, 67], [65, 69, 72], [67, 71, 74], [57, 60, 64], [62, 65, 69], [64, 67, 71]] * 2
