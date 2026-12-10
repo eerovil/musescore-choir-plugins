@@ -14,6 +14,8 @@ The flow is `docs/pdf-to-practice-track.md`. What is particular to this host:
   continuous run crashed the old GTX 970 and needed a reboot), so runs can be started back to
   back; split a long batch into runs under 2 hours, the background command's limit. A person
   starts one from the app instead: Publish panel, *Sing and publish*.
+  Give it the desktop's `DISPLAY` and `XAUTHORITY` (`systemctl --user show-environment`):
+  MuseScore needs a screen even to export.
 - AgentDeck's speech service (`agentdeck-speech.service`) keeps its models on the same card, and a
   singer can then run out of memory ("CUDA failure 2: out of memory"; 3.6 of 6 GB, 2026-12-10).
   Stopping it while you sing is fine (Eero), but always start it again, also when the run fails:
@@ -27,8 +29,6 @@ The flow is `docs/pdf-to-practice-track.md`. What is particular to this host:
   Leave `agentdeck-speech.socket` alone: voice use then starts the service again by itself. If that
   happens mid-run and the card fills up, run it again; `--resume` keeps the lines already sung.
   Stop nothing else of AgentDeck's. `--cpu` also works (about 5 minutes for a 90 s song in four parts).
-  Give it the desktop's `DISPLAY` and `XAUTHORITY` (`systemctl --user show-environment`):
-  MuseScore needs a screen even to export.
 - Every live Finnish song has AI-sung parts (eeron-omat-taskit#36): a new song is done when it
   is published **and** sung. Publish only when the errand asks, to the choir it names: `jm` is
   the men's choir, `naiskuoro` the women's, `joy`, `joy-alumnit` and `yl` mixed, `laurille`
