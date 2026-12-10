@@ -253,6 +253,7 @@ def capped(r, songs, heard, usual, hint=None):
         for y in range(x + 1, len(cut)):
             a, b = cut[x], cut[y]
             if not .5 * usual <= b - a <= 1.1 * usual: continue
+            if np.isnan(c[a:b]).all(): continue  # nothing but rests: no fit to compare
             z = np.nanmean(c[a:b]) + .25 * max(0, 1 - (b - a) / usual)
             if best is None or z < best[0]: best = (z, a, b)
     if best is None: return r

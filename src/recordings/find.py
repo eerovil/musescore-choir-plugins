@@ -11,10 +11,10 @@ Writes <folder>/places.json, a row for each song: start, end and sung_to in seco
 ends and where the singing does), key (semitones from the printed one), form (the bars in the order sung),
 cost (0.48 or more: doubtful, perhaps another song or nobody sang it) and bars, each [second, the bar's number
 in timing.json, its place in playing order], both counted from 0. start is null when the song got no place.
-<folder>/songs/ keeps the scores as align.py takes them; it makes the bar times exact.
+<folder>/songs/ keeps the scores. Under each song stands the align.py command that makes its bar times exact.
 
 Needs requirements.txt and ffmpeg. docs/recording-to-score.md says how well it works and what it can't do."""
-import argparse, json, os, shutil, sys
+import argparse, json, os, shlex, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -65,7 +65,9 @@ def main(argv=None):
         if r["start"] is None: print(f"{r['slug']}: not found"); continue
         print(f"{r['slug']}: {r['start']:.1f}-{r['end']:.1f} s, key {r['key']:+d}, bars {r['form']}, cost {r['cost']}"
               + (" -- doubtful: listen to it" if r["cost"] >= DOUBTFUL else "")
-              + f"\n  align.py --start {max(0, r['start'] - LEAD_IN):.1f} --end {r['sung_to'] + TAIL:.1f} --form {r['form']}")
+              + "\n  " + shlex.join([sys.executable, os.path.join(HERE, "align.py"), "--concert", a.recording,
+                                     "--start", f"{max(0, r['start'] - LEAD_IN):.1f}", "--end", f"{r['sung_to'] + TAIL:.1f}", "--form", r["form"],
+                                     "--song", os.path.join(songs, r["slug"]), "--song-prefix", "SONGS-PREFIX", "--out", os.path.join(a.out, "cuts", r["slug"])]))
 
 
 if __name__ == "__main__":

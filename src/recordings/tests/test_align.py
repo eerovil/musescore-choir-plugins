@@ -398,12 +398,14 @@ class EndToEnd(unittest.TestCase):
             out = os.path.join(d, "out"); os.mkdir(out)
             with open(os.path.join(out, "timing.json"), "w") as f:
                 json.dump({"version": 1, "check": {"said": []}}, f)  # an earlier, clean run
+            open(os.path.join(out, "check.wav"), "w").close()
             r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", wav, "--start", "0",
                                 "--end", "10", "--song", song, "--song-prefix", "x", "--out", out,
                                 "--sung-from", "99"], capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)
             self.assertTrue(os.path.exists(os.path.join(out, "audio.mp3")))
             self.assertFalse(os.path.exists(os.path.join(out, "timing.json")))
+            self.assertFalse(os.path.exists(os.path.join(out, "check.wav")))
 
     def test_verses_must_be_one_or_more(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--start", "0",

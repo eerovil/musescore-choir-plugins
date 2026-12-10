@@ -1,5 +1,5 @@
 """find.py on a made-up recording. It needs src/recordings/requirements.txt (docs/recording-to-score.md) and is skipped without it."""
-import json, os, shutil, sys
+import json, os, shlex, shutil, subprocess, sys
 import pytest
 np = pytest.importorskip("numpy")
 for m in ("numba", "pretty_midi", "torch", "nnAudio", "librosa", "soundfile"): pytest.importorskip(m)
@@ -41,7 +41,9 @@ def test_two_songs_are_found_with_their_bars_from_midi_files_alone(concert, caps
     for r, name, start, bar in ((one, "01-one", 6, 2.5), (two, "02-two", 26, 3.0)):
         assert r["slug"] == name and r["key"] == 0 and r["form"] == "1-6" and [b[2] for b in r["bars"]] == list(range(6))
         assert all(abs(b[0] - start - bar * i) < .5 for i, b in enumerate(r["bars"])) and abs(r["sung_to"] - start - 6 * bar) < 1
-    assert "01-one: " in (said := capsys.readouterr().out) and "--form 1-6" in said
+    said = capsys.readouterr().out.splitlines(); assert said[0].startswith("01-one: ") and len(said) == 4
+    subprocess.run(shlex.split(said[3]), check=True)  # the printed command runs as it is
+    cut = json.load(open(concert / "out/cuts/02-two/timing.json")); assert cut["check"]["form"] == "1-6" and cut["song_prefix"] == "SONGS-PREFIX"
     assert sorted(os.listdir(concert / "out/songs/01-one")) == ["score.mid", "timing.json"]  # what align.py reads
 
 

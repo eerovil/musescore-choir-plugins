@@ -29,20 +29,21 @@ $PY src/recordings/find.py concert.m4a <first song> <second song> ... --out foun
 - Put the repeats into the MIDI as they are played if you can. A verse sung again, or a jump back to another
   bar, is usually found also when the score has it only once.
 
-It prints each song's place, key and sung bars, and the options for the next step. `found/places.json`
+It prints each song's place, key and sung bars, and the command for the next step. `found/places.json`
 has every bar's time. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
 
 ## 2. Make the bar times exact
 
-The times above are good to about a second. `align.py` cuts the song out and lines it up more finely:
+The times above are good to about a second. `align.py` cuts the song out and lines it up more finely. Run the
+command step 1 printed for the song:
 
 ```bash
 $PY src/recordings/align.py --concert concert.m4a --start 25.0 --end 45.3 --form 1-6 \
-  --song found/songs/02-two --song-prefix songs/<choir>/<slug>/<version>/ --out cut
+  --song found/songs/02-two --song-prefix SONGS-PREFIX --out found/cuts/02-two
 ```
 
-`--start`, `--end` and `--form` are what step 1 printed. `--song-prefix` is where the site keeps the score (its
-`songs.prefix`); without the site, any text will do. Listen to `cut/check.wav`: the clicks in the right channel
+For the site, put the score's folder there in place of `SONGS-PREFIX` (step 3 tells how to get it); without the
+site, leave it as it is. Listen to `check.wav` in the `--out` folder: the clicks in the right channel
 should fall on the bar lines. If it says the cut starts or ends while the choir sings, move `--start` earlier or
 `--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. What each
 warning and option means is in [Lining a cut up with its score](guide/recording-line-up.md).

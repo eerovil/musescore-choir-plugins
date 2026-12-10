@@ -904,8 +904,9 @@ def main() -> None:
     os.makedirs(a.out, exist_ok=True)
     # An earlier run's timing.json goes first: a run that fails after the new audio.mp3 is written
     # must not leave the old timing (and its clean check) beside it for publishing (review of #179).
-    # With --no-audio an earlier run's audio goes too: it would not be the cut this timing.json is for.
-    for name in ["timing.json"] + (["audio.mp3", "check.wav"] if a.no_audio else []):
+    # check.wav too, whose clicks are the old timing's. With --no-audio an earlier run's audio goes as well:
+    # it would not be the cut this timing.json is for.
+    for name in ["timing.json", "check.wav"] + (["audio.mp3"] if a.no_audio else []):
         try:
             os.remove(os.path.join(a.out, name))
         except FileNotFoundError:

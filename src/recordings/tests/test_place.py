@@ -144,3 +144,12 @@ def test_a_hint_made_from_another_version_of_the_score_is_left_out(song, capsys)
     heard = sung([(b, 2) for b in range(6)]); hint = dict(jumps=[[6, 0]], starts=[], ends=[], bars=[2.0] * 7)
     assert L.place(song, ["own"], heard, {"own": 6}, {"own": hint}) == L.place(song, ["own"], heard, {"own": 6})
     assert "own: its hint has 7 bars and the score 6" in capsys.readouterr().err
+
+
+def test_passes_with_nothing_but_rests_do_not_hide_the_best_one(tmp_path):
+    d = tmp_path / "own"; d.mkdir(); midi = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(0); midi.instruments.append(part)
+    for i in (3, 4, 5): part.notes.append(pretty_midi.Note(80, PITCH[i], 2.0 * i, 2.0 * i + 2))  # three bars' rest first
+    midi.write(str(d / "score.mid")); (d / "timing.json").write_text(json.dumps(dict(points=[[2.0 * i, i, 0.0] for i in range(6)], duration=12.0)))
+    way = [0, 1, 2, 0, 1, 2, 3, 4, 5]; heard = sung([(b, 2) for b in way]); bars = [[10 + 2.0 * i, b, b] for i, b in enumerate(way)]
+    got = L.capped(dict(slug="own", key=0, start=10.0, end=28.0, bars=bars), str(tmp_path), heard, 6)
+    assert got["start"] == 16 and [b[2] for b in got["bars"]] == list(range(6))
