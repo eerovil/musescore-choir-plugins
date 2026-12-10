@@ -43,7 +43,8 @@ $PY src/recordings/align.py --concert concert.m4a --start 25.0 --end 45.3 --form
 
 `--start`, `--end` and `--form` are what step 1 printed. `--song-prefix` is where the site keeps the score (its
 `songs.prefix`); without the site, any text will do. Listen to `cut/check.wav`: the clicks in the right channel
-should fall on the bar lines. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. What each
+should fall on the bar lines. If it says the cut starts or ends while the choir sings, move `--start` earlier or
+`--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. What each
 warning and option means is in [Lining a cut up with its score](guide/recording-line-up.md).
 
 ## 3. Put it on the site
