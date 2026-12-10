@@ -16,6 +16,19 @@ The flow is `docs/pdf-to-practice-track.md`. What is particular to this host:
   starts one from the app instead: Publish panel, *Sing and publish*.
   Give it the desktop's `DISPLAY` and `XAUTHORITY` (`systemctl --user show-environment`):
   MuseScore needs a screen even to export.
+- AgentDeck's speech service (`agentdeck-speech.service`) keeps its models on the same card, and a
+  singer can then run out of memory ("CUDA failure 2: out of memory"; 3.6 of 6 GB, 2026-12-10).
+  Stopping it while you sing is fine (Eero), but always start it again, also when the run fails:
+
+      (trap 'systemctl --user start agentdeck-speech.service' EXIT
+       systemctl --user stop agentdeck-speech.service
+       .venv/bin/python sing_song.py <slug> --resume)
+
+  Afterwards check `systemctl --user is-active agentdeck-speech.service`: a run killed hard (the
+  background command's time limit) can leave it stopped; then run the `start` line by hand.
+  Leave `agentdeck-speech.socket` alone: voice use then starts the service again by itself. If that
+  happens mid-run and the card fills up, run it again; `--resume` keeps the lines already sung.
+  Stop nothing else of AgentDeck's. `--cpu` also works (about 5 minutes for a 90 s song in four parts).
 - Every live Finnish song has AI-sung parts (eeron-omat-taskit#36): a new song is done when it
   is published **and** sung. Publish only when the errand asks, to the choir it names: `jm` is
   the men's choir, `naiskuoro` the women's, `joy`, `joy-alumnit` and `yl` mixed, `laurille`
