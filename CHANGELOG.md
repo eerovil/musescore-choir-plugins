@@ -10,7 +10,7 @@ developers are listed under *Behind the scenes*.
 - **Recordings**: new command-line tools find the songs and bars in a choir's recording, one song or a whole
   concert, so the site can show the score along with it. `src/recordings/find.py` finds them with a model
   trained on a male choir's concerts (`choir.pth`, based on Spotify's basic-pitch), and `align.py`, moved here from
-  stemmanauhat-cf, makes the bar times exact. See [docs/recording-to-score.md](docs/recording-to-score.md). (#PRNUM)
+  stemmanauhat-cf, makes the bar times exact. See [docs/recording-to-score.md](docs/recording-to-score.md). (#528)
 - **Publish**: a score whose style joins runs of empty bars into one multi-bar rest
   (some scans carry it) publishes again. The published copy shows every bar on its own,
   so the bar count no longer fails with "MuseScore counts 71 bars and the score 77". (#525)
