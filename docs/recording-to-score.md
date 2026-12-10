@@ -6,6 +6,11 @@ singing. The score must already be in song-app, or at least be a MIDI file: a PD
 [From a PDF to a practice track](pdf-to-practice-track.md).
 
 Keep recordings, cuts, scores and bar times outside this repository: it is public, and they are the choir's.
+Below, everything is in one folder of your own, `$CONCERT`:
+
+```bash
+CONCERT=~/recordings/spring-concert && mkdir -p $CONCERT
+```
 
 ## 0. The machine
 
@@ -20,16 +25,16 @@ PY=~/.venvs/recordings/bin/python
 ## 1. Find the songs and their bars
 
 ```bash
-$PY src/recordings/find.py concert.m4a <first song> <second song> ... --out found
+$PY src/recordings/find.py $CONCERT/concert.m4a $CONCERT/scores/one $CONCERT/scores/two ... --out $CONCERT/found
 ```
 
-- A song is a folder with `score.mid` and `timing.json`, which song-app's Publish makes, or a MIDI file.
+- A song is a folder with both `score.mid` and `timing.json`, which song-app's Publish makes, or a MIDI file.
   From a MIDI file the bars are counted by its time signatures, so a pickup must be its own short bar there.
 - Give every song the choir sings, in the order sung. A song left out gets covered by its neighbour.
 - Put the repeats into the MIDI as they are played if you can. A verse sung again, or a jump back to another
   bar, is usually found also when the score has it only once.
 
-It prints each song's place, key and sung bars, and the command for the next step. `found/places.json`
+It prints each song's place, key and sung bars, and the command for the next step. `$CONCERT/found/places.json`
 has every bar's time. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
 
 ## 2. Make the bar times exact
@@ -38,8 +43,8 @@ The times above are good to about a second. `align.py` cuts the song out and lin
 command step 1 printed for the song:
 
 ```bash
-$PY src/recordings/align.py --concert concert.m4a --start 25.0 --end 45.3 --form 1-6 \
-  --song found/songs/02-two --song-prefix SONGS-PREFIX --out found/cuts/02-two
+$PY src/recordings/align.py --concert $CONCERT/concert.m4a --start 25.0 --end 45.3 --form 1-6 \
+  --song $CONCERT/found/songs/02-two --song-prefix SONGS-PREFIX --out $CONCERT/found/cuts/02-two
 ```
 
 For the site, put the score's folder there in place of `SONGS-PREFIX` (step 3 tells how to get it); without the
@@ -62,7 +67,7 @@ own copy of the site with its Cloudflare keys ([SETUP.md](../SETUP.md), section 
      --command "SELECT prefix FROM songs WHERE choir = '<choir>' AND slug = '<slug>'"
    ```
 
-   Fetch `score.mid` and `timing.json` from it, one command each:
+   Fetch both `score.mid` and `timing.json` from it, one command each, and both again whenever the song has been published anew:
 
    ```bash
    ./scripts/run.sh --cloudflare corepack pnpm exec wrangler r2 object get \
@@ -73,7 +78,7 @@ own copy of the site with its Cloudflare keys ([SETUP.md](../SETUP.md), section 
 3. **Publish the cut**, still in the stemmanauhat-cf checkout:
 
    ```bash
-   ./scripts/recordings/publish-recording.sh <choir> <slug> spring-concert-2026 "Spring concert 2026" 2026-04-25 /path/to/cut
+   ./scripts/recordings/publish-recording.sh <choir> <slug> spring-concert-2026 "Spring concert 2026" 2026-04-25 $CONCERT/found/cuts/02-two
    ```
 
    After the song come the concert's id (small letters, numbers and hyphens), the name people see, the date (`-` if unknown) and

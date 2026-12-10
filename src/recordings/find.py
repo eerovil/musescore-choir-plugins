@@ -1,6 +1,8 @@
 """find.py <recording> <score> [<score> ...] --out <folder>: when does the choir sing what?
 
-  python src/recordings/find.py concert.m4a "songs/First song" second.mid --out found
+  python src/recordings/find.py ~/recordings/concert/concert.m4a ~/recordings/concert/first.mid ... --out ~/recordings/concert/found
+
+The recording, the scores and <folder> are the choir's data: keep them outside this repository (it is public).
 
 Finds each song in the recording, and when each of its bars is sung. A score is a folder with
 score.mid and timing.json, as song-app publishes it, or just a MIDI file, whose bars then come from its
@@ -16,7 +18,7 @@ in timing.json, its place in playing order], both counted from 0. start is null 
 Needs requirements.txt and ffmpeg. docs/recording-to-score.md says how well it works and what it can't do."""
 import argparse, json, os, shlex, shutil, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import pretty_midi
 import ear, place
@@ -33,15 +35,17 @@ def bars_of(midi):
 
 
 def collect(scores, to):
-    """The scores as <to>/<name>/score.mid and timing.json; the names, in order."""
+    """The scores as <to>/<name>/score.mid and timing.json; the names, in order. Nothing is copied unless every file is there:
+    a folder without its timing.json is half fetched, and bars counted from its MIDI could be others than the site's."""
     names = []
     for path in scores:
+        for f in [os.path.join(path, x) for x in ("score.mid", "timing.json")] if os.path.isdir(path) else [path]:
+            if not os.path.isfile(f): sys.exit(f"{f}: no such file")
+    for path in scores:
         inside = os.path.isdir(path); midi = os.path.join(path, "score.mid") if inside else path
-        if not os.path.isfile(midi): sys.exit(f"{midi}: no such file")
         name = os.path.basename(os.path.abspath(path)); name = f"{len(names) + 1:02d}-{name if inside else os.path.splitext(name)[0]}"
         d = os.path.join(to, name); os.makedirs(d, exist_ok=True); shutil.copy(midi, os.path.join(d, "score.mid")); names.append(name)
-        timing = os.path.join(path, "timing.json")
-        if inside and os.path.isfile(timing): shutil.copy(timing, d)
+        if inside: shutil.copy(os.path.join(path, "timing.json"), d)
         else:
             with open(os.path.join(d, "timing.json"), "w") as f: json.dump(bars_of(midi), f)
     return names
@@ -54,13 +58,18 @@ def main(argv=None):
                     help="the weight file to listen with (default: choir.pth, trained on a male choir); "
                          "'rules' listens without a network")
     a = ap.parse_args(argv)
+    if (os.path.realpath(a.out) + os.sep).startswith(os.path.dirname(os.path.dirname(HERE)) + os.sep):
+        sys.exit("--out is inside this repository, which is public: give a folder outside it")
+    places = os.path.join(a.out, "places.json")
+    if os.path.exists(places): os.remove(places)  # an earlier run's: if this one fails, its places would stand beside new scores
     for f in [a.recording] + [a.ear] * (a.ear != "rules"):
         if not os.path.isfile(f): sys.exit(f"{f}: no such file")
     songs = os.path.join(a.out, "songs"); names = collect(a.score, songs)
     y = ear.audio(a.recording); chroma, db, flat = ear.sound(y)
     X = chroma if a.ear == "rules" else ear.notes(a.ear, y); n = min(len(X), len(db))
     rows = place.place(songs, names, (X[:n], db[:n], flat[:n]), {})
-    with open(os.path.join(a.out, "places.json"), "w") as f: json.dump(rows, f, indent=1)
+    with open(places + ".part", "w") as f: json.dump(rows, f, indent=1)
+    os.replace(places + ".part", places)
     for r in rows:
         if r["start"] is None: print(f"{r['slug']}: not found"); continue
         print(f"{r['slug']}: {r['start']:.1f}-{r['end']:.1f} s, key {r['key']:+d}, bars {r['form']}, cost {r['cost']}"
