@@ -49,9 +49,39 @@ warning and option means is in [Lining a cut up with its score](guide/recording-
 
 ## 3. Put it on the site
 
-`cut/audio.mp3` and `cut/timing.json` go to the site with stemmanauhat-cf's
-[publish-recording.sh](https://github.com/eerovil/stemmanauhat-cf/tree/main/scripts/recordings).
-Publish only what the choir has agreed to.
+The site shows it as one more sound (Säädöt › Ääni) on the song's page, for that choir only. You need your
+own copy of the site with its Cloudflare keys ([SETUP.md](../SETUP.md), section 5), a checkout of
+[stemmanauhat-cf](https://github.com/eerovil/stemmanauhat-cf), and podman. Ask the choir before you publish.
+
+1. **The song must be on the site first.** Publish it in song-app to the choir's list. A recording can't go on the open list.
+2. **Line up with the score that is on the site now.** In the stemmanauhat-cf checkout, ask for its folder:
+
+   ```bash
+   ./scripts/run.sh --cloudflare corepack pnpm exec wrangler d1 execute stemmanauhat --remote \
+     --command "SELECT prefix FROM songs WHERE choir = '<choir>' AND slug = '<slug>'"
+   ```
+
+   Fetch `score.mid` and `timing.json` from it, one command each:
+
+   ```bash
+   ./scripts/run.sh --cloudflare corepack pnpm exec wrangler r2 object get \
+     "stemmanauhat/<prefix>score.mid" --remote --file .wrangler/score/<slug>/score.mid
+   ```
+
+   Use that folder as the song in step 1, and the prefix as `--song-prefix` in step 2.
+3. **Publish the cut**, still in the stemmanauhat-cf checkout:
+
+   ```bash
+   ./scripts/recordings/publish-recording.sh <choir> <slug> spring-concert-2026 "Spring concert 2026" 2026-04-25 /path/to/cut
+   ```
+
+   After the song come the concert's id (small letters, numbers and hyphens), the name people see, the date (`-` if unknown) and
+   the folder `align.py` wrote. It uploads the files, reads them back and prints `published …`. If `align.py`
+   printed `ASK:`, it refuses until you have listened and add `--asked` at the end.
+4. **Open the song on the site**, choose the recording under Säädöt › Ääni, and check that the score follows it.
+
+Publishing with the same id again replaces the recording. Publishing the song's score again hides its recordings
+until each is lined up with the new score and published again.
 
 ## How well it works
 
