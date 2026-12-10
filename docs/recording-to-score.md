@@ -1,0 +1,126 @@
+# From a recording to a score that follows it
+
+You have a recording of a choir (one song or a whole concert) and the songs' scores. This finds when each
+song and each of its bars is sung, so the stemmanauhat player can show the score along with the choir's own
+singing. The score must already be in song-app, or at least be a MIDI file: a PDF comes first through
+[From a PDF to a practice track](pdf-to-practice-track.md).
+
+Keep recordings, cuts, scores and bar times outside this repository: it is public, and they are the choir's.
+Below, everything is in one folder of your own, `$CONCERT`:
+
+```bash
+CONCERT=~/recordings/spring-concert && mkdir -p $CONCERT
+```
+
+## 0. The machine
+
+ffmpeg, and an environment of its own (about 7 GB with PyTorch; a graphics card helps but is not needed):
+
+```bash
+uv venv -p 3.12 ~/.venvs/recordings
+uv pip install -p ~/.venvs/recordings -r src/recordings/requirements.txt
+PY=~/.venvs/recordings/bin/python
+```
+
+## 1. Find the songs and their bars
+
+```bash
+$PY src/recordings/find.py $CONCERT/concert.m4a $CONCERT/scores/one $CONCERT/scores/two ... --out $CONCERT/found
+```
+
+- A song is a folder with both `score.mid` and `timing.json`, which song-app's Publish makes, or a MIDI file.
+  From a MIDI file the bars are counted by its time signatures, so a pickup must be its own short bar there.
+- Give every song the choir sings, in the order sung. A song left out gets covered by its neighbour.
+- Put the repeats into the MIDI as they are played if you can. A verse sung again, or a jump back to another
+  bar, is usually found also when the score has it only once.
+
+It prints each song's place, key and sung bars, and the command for the next step. `$CONCERT/found/places.json`
+has every bar's time. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
+
+## 2. Make the bar times exact
+
+The times above are good to about a second. `align.py` cuts the song out and lines it up more finely. Run the
+command step 1 printed for the song:
+
+```bash
+$PY src/recordings/align.py --concert $CONCERT/concert.m4a --start 25.0 --end 45.3 --form 1-6 \
+  --song $CONCERT/found/songs/02-two --song-prefix SONGS-PREFIX --out $CONCERT/found/cuts/02-two
+```
+
+For the site, put the score's folder there in place of `SONGS-PREFIX` (step 3 tells how to get it); without the
+site, leave it as it is. Listen to `check.wav` in the `--out` folder: the clicks in the right channel
+should fall on the bar lines. If it says the cut starts or ends while the choir sings, move `--start` earlier or
+`--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. What each
+warning and option means is in [Lining a cut up with its score](guide/recording-line-up.md).
+
+## 3. Put it on the site
+
+The site shows it as one more sound (Säädöt › Ääni) on the song's page, for that choir only. You need your
+own copy of the site with its Cloudflare keys ([SETUP.md](../SETUP.md), section 5), a checkout of
+[stemmanauhat-cf](https://github.com/eerovil/stemmanauhat-cf), and podman. Ask the choir before you publish.
+
+1. **The song must be on the site first.** Publish it in song-app to the choir's list. A recording can't go on the open list.
+2. **Line up with the score that is on the site now.** In the stemmanauhat-cf checkout, ask for its folder:
+
+   ```bash
+   ./scripts/run.sh --cloudflare corepack pnpm exec wrangler d1 execute stemmanauhat --remote \
+     --command "SELECT prefix FROM songs WHERE choir = '<choir>' AND slug = '<slug>'"
+   ```
+
+   Fetch both `score.mid` and `timing.json` from it, one command each, and both again whenever the song has been published anew:
+
+   ```bash
+   ./scripts/run.sh --cloudflare corepack pnpm exec wrangler r2 object get \
+     "stemmanauhat/<prefix>score.mid" --remote --file .wrangler/score/<slug>/score.mid
+   ```
+
+   Use that folder as the song in step 1, and the prefix as `--song-prefix` in step 2.
+3. **Publish the cut**, still in the stemmanauhat-cf checkout:
+
+   ```bash
+   ./scripts/recordings/publish-recording.sh <choir> <slug> spring-concert-2026 "Spring concert 2026" 2026-04-25 $CONCERT/found/cuts/02-two
+   ```
+
+   After the song come the concert's id (small letters, numbers and hyphens), the name people see, the date (`-` if unknown) and
+   the folder `align.py` wrote. It uploads the files, reads them back and prints `published …`. If `align.py`
+   printed `ASK:`, it refuses until you have listened and add `--asked` at the end.
+4. **Open the song on the site**, choose the recording under Säädöt › Ääni, and check that the score follows it.
+
+Publishing with the same id again replaces the recording. Publishing the song's score again hides its recordings
+until each is lined up with the new score and published again.
+
+## How well it works
+
+`choir.pth` is Spotify's [basic-pitch](https://github.com/spotify/basic-pitch) trained further on one
+Finnish male choir's concerts. Three ways to listen were compared, with the same search after them
+(December 2026): `choir.pth`; basic-pitch as published; and plain rules with no network (`--ear rules`).
+
+Bars placed within 1.5 seconds, one song in each recording, other choirs:
+
+| recordings | `choir.pth` | basic-pitch | rules |
+|---|---|---|---|
+| Dagstuhl ChoirSet: small unaccompanied mixed choir, 20 takes of 2 pieces, 804 bars | 99.4 % | 99.9 % | 98.1 % |
+| RUBATO: 66 recordings of 3 works, mostly with orchestra or organ, the whole score given, 4,078 bars | 97.8 % | 93.9 % | 95.3 % |
+| the same 66, only the choir's parts given | 89.7 % | 86.3 % | 86.7 % |
+
+Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that
+concert nor its songs): 91 % of 361 songs had their start, end and bars right. When the search was also told how
+the choir had sung the songs in other concerts, it was 96 % with `choir.pth`, 82 % with the rules and 64 %
+with basic-pitch, of 366 songs. `find.py` does not take such hints; `place.py` does.
+
+What this does not tell:
+
+- Whole concerts of other choirs were not tested, nor other male choirs.
+- The search's settings were chosen on the same male choir, so expect somewhat less elsewhere.
+- `choir.pth` tells single notes apart less well than basic-pitch does. Use basic-pitch itself to write down notes.
+
+What it can't do: a song sung more than 3 semitones from the printed key, songs out of the given order, and
+music the score lacks (a long solo introduction by somebody else can pull the first bars early).
+
+## Another model, or none
+
+`--ear <file>` listens with other weights. For basic-pitch as published, download
+`assets/basic_pitch_pytorch_icassp_2022.pth` from [basic-pitch-torch](https://github.com/gudgud96/basic-pitch-torch).
+`--ear rules` needs no weights. If the three put a song in different places, listen to it.
+
+Credits and licences: [src/recordings/NOTICE.md](../src/recordings/NOTICE.md).

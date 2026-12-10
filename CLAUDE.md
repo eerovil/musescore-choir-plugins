@@ -5,7 +5,8 @@ of the guide is in `docs/guide/`, one file per topic. **Before you change or deb
 something, read its file from "Where the rest is" below.**
 
 **Asked to build a practice track from a PDF?** Follow `docs/pdf-to-practice-track.md`
-(AGENTS.md says the same for other agents).
+(AGENTS.md says the same for other agents). **Asked to make a score follow a recording?** Follow
+`docs/recording-to-score.md`.
 
 Live-check song-app with a desktop viewport (about 1280 wide): below 840 px the stage bar
 folds into a menu (`style.css`).
@@ -56,6 +57,7 @@ file for its topic, not here; add a file and a line below for a new topic.
 - [tests.md](docs/guide/tests.md): the test rules in full and what each test module pins. Read before adding tests or when a test's purpose is unclear.
 - [omr-benchmark.md](docs/guide/omr-benchmark.md): `fixtures/omr-benchmark/`, the scanned pages with note-level truth. Read before testing against real scans.
 - [host.md](docs/guide/host.md): the live app (`song-app.service`, port 8123), the deploy timer, the nightly backup, `.env` keys for song chats, the poller. Read before touching the deploy or checking a change live.
+- [recording-line-up.md](docs/guide/recording-line-up.md): `src/recordings/align.py`: cutting a song out of a concert, its options and every `ASK:`. Read before lining up a cut or changing it.
 - [plugins.md](docs/guide/plugins.md): the MuseScore 3 QML plugins. Read before changing one.
 
 Also: `DESIGN.md` (the app's rationale and state model), `docs/stemmanauhat-site.md` (the

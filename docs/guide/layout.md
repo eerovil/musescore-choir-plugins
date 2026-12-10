@@ -38,6 +38,12 @@ src/sing_song/           Sing a song's parts with the UFR DiffSinger voices (see
   places.py, readings.py the song page's Pronunciation list: where a word is sung, its readings
   tests/                 pytest
 src/kube_runner/         REMOTE_RUNNER for a GPU in a Kubernetes cluster: read a band, sing a line
+src/recordings/          A choir's recording and the score that follows it (docs/recording-to-score.md; own venv)
+  find.py                the command: where each song and bar is in a recording
+  ear.py, choir.pth      what is heard: the note network (basic-pitch trained further; NOTICE.md)
+  place.py               the search: songs, bars, repeats and gaps through a whole concert
+  align.py               cut one song out and line it up exactly (see recording-line-up.md)
+  tests/                 pytest, skipped without requirements.txt
 src/score_export/        The cleaned score made ready to publish (see score-export.md)
   score.py               the publish copy: silent parts out, marks off, tempos, fermata hold
   musescore.py           the MuseScore 3 or 4 CLI (run_musescore, part_names, CLI_TIMEOUT)

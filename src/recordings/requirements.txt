@@ -1,0 +1,11 @@
+# The recording tools' own environment (docs/recording-to-score.md), Python 3.12. Not in
+# pip-requirements.txt: PyTorch is large and song-app itself does not need it.
+torch==2.14.1
+nnAudio==0.3.4
+numba==0.68.1
+numpy==2.5.4
+pretty_midi==0.2.11.post0
+scipy==1.18.1
+librosa==1.0.1
+soundfile==0.14.0
+setuptools==78.1.0

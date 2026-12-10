@@ -2,6 +2,8 @@
 
 - Asked to build a practice track from a PDF (or to put a song on the stemmanauhat site)?
   Follow [docs/pdf-to-practice-track.md](docs/pdf-to-practice-track.md) step by step.
+- Asked to make a score follow a choir's recording, or to find songs in a concert? Follow
+  [docs/recording-to-score.md](docs/recording-to-score.md).
 - Everything else: read CLAUDE.md. It is short and lists the files under `docs/guide/`, one
   per topic; read the file for your task before you change anything.
 - When a slug or part name becomes a path, check it in one shared helper before any write or
