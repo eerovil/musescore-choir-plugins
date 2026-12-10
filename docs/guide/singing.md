@@ -22,6 +22,8 @@ The flow is `docs/pdf-to-practice-track.md`. What is particular to this host:
        systemctl --user stop agentdeck-speech.service
        .venv/bin/python sing_song.py <slug> --resume)
 
+  Afterwards check `systemctl --user is-active agentdeck-speech.service`: a run killed hard (the
+  background command's time limit) can leave it stopped; then run the `start` line by hand.
   Leave `agentdeck-speech.socket` alone: voice use then starts the service again by itself. If that
   happens mid-run and the card fills up, run it again; `--resume` keeps the lines already sung.
   Stop nothing else of AgentDeck's. `--cpu` also works (about 5 minutes for a 90 s song in four parts).
