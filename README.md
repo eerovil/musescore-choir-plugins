@@ -76,6 +76,12 @@ bar at the bottom to switch between them. The stage list slides in from the ☰ 
 the header, and the score zooms with a pinch or its − / + / Fit buttons. The app can
 be installed to the home screen (see [docs/PWA.md](docs/PWA.md)).
 
+## Following a choir's recording
+
+With a recording of the choir and the songs' scores, the tools in `src/recordings/` find when each bar is
+sung, in one song or a whole concert, so the site can play the recording with the score following it:
+[docs/recording-to-score.md](docs/recording-to-score.md). They run from the command line, not in the app.
+
 ## Running it
 
 ```bash

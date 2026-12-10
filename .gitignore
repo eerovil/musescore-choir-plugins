@@ -43,3 +43,7 @@ song-pages/
 scan-eval/
 scan-report/
 choirs
+
+# Compiled code numba keeps beside src/recordings/
+*.nbc
+*.nbi

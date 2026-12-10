@@ -1,0 +1,52 @@
+"""find.py on a made-up recording. It needs src/recordings/requirements.txt (docs/recording-to-score.md) and is skipped without it."""
+import json, os, shutil, sys
+import pytest
+np = pytest.importorskip("numpy")
+for m in ("numba", "pretty_midi", "torch", "nnAudio", "librosa", "soundfile"): pytest.importorskip(m)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ear, find
+import pretty_midi, soundfile
+
+TUNES = {"one": [48, 52, 55, 60, 57, 53], "two": [50, 57, 62, 54, 59, 45]}  # a note a bar, 3/4
+
+
+def midi(path, notes, beat=.7):
+    pm = pretty_midi.PrettyMIDI(initial_tempo=60 / beat); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    pm.time_signature_changes.append(pretty_midi.TimeSignature(3, 4, 0))
+    for i, p in enumerate(notes): part.notes += [pretty_midi.Note(90, q, 3 * beat * i, 3 * beat * (i + 1)) for q in (p, p + 7)]
+    pm.write(str(path))
+
+
+def sing(notes, bar):
+    """Each note and the fifth above it with a voice's overtones, bar seconds each."""
+    t = np.arange(int(bar * ear.SR)) / ear.SR; env = np.minimum(1, np.minimum(t, bar - t) / .04)
+    tone = lambda p: sum(np.sin(2 * np.pi * 440 * 2 ** ((p - 69) / 12) * h * t) / h for h in range(1, 7))
+    return np.concatenate([.08 * env * (tone(p) + tone(p + 7)) for p in notes])
+
+
+@pytest.fixture
+def concert(tmp_path):
+    if not shutil.which("ffmpeg"): pytest.skip("no ffmpeg")
+    quiet = lambda s: np.random.default_rng(0).normal(0, 1e-5, int(s * ear.SR))
+    for name, notes in TUNES.items(): midi(tmp_path / f"{name}.mid", notes)
+    y = np.concatenate([quiet(6), sing(TUNES["one"], 2.5), quiet(5), sing(TUNES["two"], 3.0), quiet(6)])  # both slower than written
+    soundfile.write(str(tmp_path / "c.wav"), y, ear.SR)
+    return tmp_path
+
+
+@pytest.mark.parametrize("ears", [[], ["--ear", "rules"]])
+def test_two_songs_are_found_with_their_bars_from_midi_files_alone(concert, capsys, ears):
+    find.main([str(concert / "c.wav"), str(concert / "one.mid"), str(concert / "two.mid"), "--out", str(concert / "out"), *ears])
+    one, two = json.load(open(concert / "out/places.json"))
+    for r, name, start, bar in ((one, "01-one", 6, 2.5), (two, "02-two", 26, 3.0)):
+        assert r["slug"] == name and r["key"] == 0 and r["form"] == "1-6" and [b[2] for b in r["bars"]] == list(range(6))
+        assert all(abs(b[0] - start - bar * i) < .5 for i, b in enumerate(r["bars"])) and abs(r["sung_to"] - start - 6 * bar) < 1
+    assert "01-one: " in (said := capsys.readouterr().out) and "--form 1-6" in said
+    assert sorted(os.listdir(concert / "out/songs/01-one")) == ["score.mid", "timing.json"]  # what align.py reads
+
+
+def test_a_folder_keeps_its_own_bars_and_a_missing_score_stops_the_run(tmp_path):
+    d = tmp_path / "song"; d.mkdir(); midi(d / "score.mid", TUNES["one"]); (d / "timing.json").write_text('{"own": 1}')
+    assert find.collect([str(d)], str(tmp_path / "to")) == ["01-song"] and (tmp_path / "to/01-song/timing.json").read_text() == '{"own": 1}'
+    assert find.bars_of(str(d / "score.mid"))["points"] == [[pytest.approx(2.1 * i, abs=.01), i, 0.0] for i in range(6)]
+    with pytest.raises(SystemExit, match="no such file"): find.collect([str(tmp_path / "gone.mid")], str(tmp_path / "to"))

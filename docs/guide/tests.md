@@ -13,7 +13,7 @@ is CI's job, not yours:
 ```
 
 `.github/workflows/ci.yml` runs everything on every pull request and every push to
-`main`, in two parallel jobs (the suite, and the browser tests on their own), and
+`main`, in three parallel jobs (the suite, the browser tests, and `src/recordings/tests/` in their own environment), and
 finishes in a few minutes. The same run locally is serial and slower. Running it
 before every PR was the habit from before CI existed (added 2026-08-25); there is no reason to keep paying it.
 
@@ -415,3 +415,9 @@ Key test modules:
   refusal is said in the panel rather than only to a log nobody has open. Neither
   needs MuseScore. Screenshots go to `EVIDENCE_DIR` when the run names one, so none
   is committed here.
+- `src/recordings/tests/` — the recording tools, in the environment of
+  `docs/recording-to-score.md` plus pytest; every module skips without it, and CI's
+  `Recording tests` job fails instead. All sound is made up in the tests: never add a
+  choir's recording or score. `test_align.py`: the cut, verses, pauses, key changes and
+  what asks. `test_place.py`: the search, with repeats and gaps, and `--form`.
+  `test_find.py`: the command end to end on a made-up two-song concert, with `choir.pth` and with the rules.
