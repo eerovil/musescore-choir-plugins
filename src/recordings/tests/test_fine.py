@@ -87,10 +87,30 @@ def test_when_only_one_of_laid_and_left_out_can_be_timed_that_one_is_used(song, 
     assert fine.added(song, r, y, "W")["given"] == {}
 
 
-def test_a_bar_stepped_over_where_nothing_is_heard_is_left_out(song, monkeypatch):
-    r = row(TRUE[:8], 29.5, left=(3,)); nothing = lambda s0, s1: -np.inf  # what settle() gives a window with no frame heard
-    monkeypatch.setattr(fine, "settle", lambda folder, row, y, weights, fill: ("laid" if fill else "left out", 0, nothing))
-    assert fine.fine(song, r, None, "W")[0] == "left out"
+L = [10.0 + 2 * i for i in range(9)]  # bars of 2 s
+
+
+def sang(song, choir, bars, places, lines=L, end=26.0):
+    """The places fine() lays for a row that steps over a bar, the choir singing bars (place: start, end)."""
+    y = choir([(TUNE[k], u, v) for k, (u, v) in bars.items() if TUNE[k]])
+    r = dict(row(lines, end), bars=[[lines[k], k, k] for k in places])
+    return [b[2] for b in fine.fine(song, r, y, "W")[0]]
+
+
+def test_a_bar_stepped_over_where_the_choir_is_silent_is_left_out(song, choir):
+    bars = {0: (10, 12), 1: (12, 14), 2: (14, 16), 4: (18, 20), 5: (20, 22), 6: (22, 24)}  # silence 16-18 where bar 3 would be
+    assert sang(song, choir, bars, [0, 1, 2, 4, 5, 6, 7]) == [0, 1, 2, 4, 5, 6, 7]
+
+
+def test_a_bar_stepped_over_next_to_the_last_chord_is_laid_when_it_is_sung(song, choir):
+    bars = {k: (L[k], L[k + 1]) for k in range(7)}
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 6, 7]) == list(range(8))  # bar 5 stepped over, bar 6 the last chord
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 5, 7]) == list(range(8))  # the last chord itself stepped over
+
+
+def test_a_bar_stepped_over_after_the_last_sung_chord_is_left_out(song, choir):
+    bars = {k: (L[k], L[k + 1]) for k in range(6)}  # the choir stops after bar 5: bar 6 is never sung
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 5, 7]) == [0, 1, 2, 3, 4, 5, 7]
 
 
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
