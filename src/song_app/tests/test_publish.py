@@ -114,12 +114,15 @@ class FakeCloudflare:
             }).encode())
         if path == "/d1/database/db1/query" and method == "POST":
             body = json.loads(request.data)
+            # a batch is one transaction, as D1's is: all of it or none, and only it
+            self.db.execute("SAVEPOINT query")
             try:
-                # a batch is one transaction, as D1's is: all of it or none
                 rows = [self.db.execute(q["sql"], q["params"]).fetchall()
                         for q in body.get("batch") or [body]][-1]
+                self.db.execute("RELEASE query")
             except sqlite3.OperationalError as exc:
-                self.db.rollback()
+                self.db.execute("ROLLBACK TO query")
+                self.db.execute("RELEASE query")
                 raise urllib.error.HTTPError(
                     request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
                         {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))
