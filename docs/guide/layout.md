@@ -41,6 +41,7 @@ src/kube_runner/         REMOTE_RUNNER for a GPU in a Kubernetes cluster: read a
 src/recordings/          A choir's recording and the score that follows it (docs/recording-to-score.md; own venv)
   find.py                the command: where each song and bar is in a recording
   ear.py, choir.pth      what is heard: the note network (basic-pitch trained further; NOTICE.md)
+  fine.py, choir-bars.pth   one song again: the exact time of each bar and chord, with its own weights
   place.py               the search: songs, bars, repeats and gaps through a whole concert
   align.py               cut one song out and line it up exactly (see recording-line-up.md)
   tests/                 pytest, skipped without requirements.txt

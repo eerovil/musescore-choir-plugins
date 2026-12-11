@@ -3,7 +3,8 @@ FPS times a second, plus the loudness and the plain chroma the simple method use
 
 The network is Spotify's basic-pitch (Copyright 2022 Spotify AB, Apache License 2.0; NOTICE.md), with
 the weight names of its PyTorch port, basic-pitch-torch, so that the port's weight file loads here too.
-choir.pth is the same network trained further on a male choir's concerts: about 17,000 weights."""
+choir.pth is the same network trained further on a male choir's concerts: about 17,000 weights. choir-bars.pth is trained
+on the same choir in another way, with the sound moved to the printed pitch: fine.py places the bars with it."""
 import subprocess
 import numpy as np
 

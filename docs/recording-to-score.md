@@ -95,6 +95,8 @@ until each is lined up with the new score and published again.
 `choir.pth` is Spotify's [basic-pitch](https://github.com/spotify/basic-pitch) trained further on one
 Finnish male choir's concerts. Three ways to listen were compared, with the same search after them
 (December 2026): `choir.pth`; basic-pitch as published; and plain rules with no network (`--ear rules`).
+`choir-bars.pth` is trained on the same choir in another way. It places the bars of a found song better, and finds the songs
+of a whole concert worse (87 % of 366 songs right instead of 95 %), so each has its own job.
 
 Bars placed within 1.5 seconds, one song in each recording, other choirs:
 
@@ -133,6 +135,6 @@ music the score lacks (a long solo introduction by somebody else can pull the fi
 
 `--ear <file>` listens with other weights. For basic-pitch as published, download
 `assets/basic_pitch_pytorch_icassp_2022.pth` from [basic-pitch-torch](https://github.com/gudgud96/basic-pitch-torch).
-`--ear rules` needs no weights. If the three put a song in different places, listen to it.
+`--ear rules` needs no weights and gives no times for `--bars`. With any weights the exact times are still made with `choir-bars.pth`. If the three put a song in different places, listen to it.
 
 Credits and licences: [src/recordings/NOTICE.md](../src/recordings/NOTICE.md).

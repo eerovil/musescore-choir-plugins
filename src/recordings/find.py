@@ -57,7 +57,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("recording"); ap.add_argument("score", nargs="+"); ap.add_argument("--out", required=True)
     ap.add_argument("--ear", default=os.path.join(HERE, "choir.pth"),
-                    help="the weight file to listen with (default: choir.pth, trained on a male choir); "
+                    help="the weight file to listen with (default: choir.pth, trained on a male choir; the bars are then placed with choir-bars.pth); "
                          "'rules' listens without a network")
     a = ap.parse_args(argv)
     if (os.path.realpath(a.out) + os.sep).startswith(os.path.dirname(os.path.dirname(HERE)) + os.sep):
@@ -70,7 +70,7 @@ def main(argv=None):
     y = ear.audio(a.recording); chroma, db, flat = ear.sound(y)
     X = chroma if a.ear == "rules" else ear.notes(a.ear, y); n = min(len(X), len(db))
     rows = place.place(songs, names, (X[:n], db[:n], flat[:n]), {})
-    if a.ear != "rules": rows = [fine.added(songs, r, y, a.ear) for r in rows]
+    if a.ear != "rules": rows = [fine.added(songs, r, y) for r in rows]
     with open(places + ".part", "w") as f: json.dump(rows, f, indent=1)
     os.replace(places + ".part", places)
     for r in rows:

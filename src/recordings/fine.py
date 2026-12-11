@@ -4,13 +4,14 @@ place.py finds the bars at 5.4 frames a second, with every bar line on a frame w
 bar may stand still. Here one song is gone through again at 21.5 frames a second, chord by chord: the choir may hold a
 chord or stop after it, and drift in tempo, each at a cost. The choir's own pitch is followed first: the sound is moved
 to the printed key before the model reads it, so a choir that sinks is heard as well as one that does not."""
-import functools, json
+import functools, json, os
 import numpy as np
 import numba as nb
 import pretty_midi
 import ear
 from ear import HOP, SR
 
+EAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "choir-bars.pth")  # better than choir.pth here, worse at finding the songs
 POOL = 4; FPS = SR / HOP / POOL  # 21.5 frames a second
 GAP = 3  # place.py's: a step of up to this many bars is still one run, and its form has the bars between
 LOW, HIGH = 36 - 21, 85 - 21  # the notes looked at, C2 to C6, counted from the piano's lowest
@@ -151,7 +152,7 @@ def once(heard, starts, quiet, score, *layouts):
     return t / FPS, p
 
 
-def fine(folder, row, y, weights):
+def fine(folder, row, y, weights=EAR):
     """[[second, bar number, its place in playing order, inner], ...] for a place.py row, one for every bar of its form, and the
     end's second; y: the recording. The seconds are where the bars sound; inner: [share of the bar's score time, second] where
     each later chord starts, and where the score comes to a chord's end and waits (PAUSE). A bar place.py stepped over (at most GAP on) is
@@ -185,7 +186,7 @@ def fine(folder, row, y, weights):
     return [[round(float(s), 3), int(nums[i]), int(i), x] for s, i, x in zip(lines, order, inner)], round(float(lines[-1]), 3)
 
 
-def added(songs, row, y, weights):
+def added(songs, row, y, weights=EAR):
     """The row with "given": its fine bar times as align.py's --bars file has them."""
     if row["start"] is None: return row
     bars, end = fine(f"{songs}/{row['slug']}", row, y, weights)

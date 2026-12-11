@@ -411,7 +411,7 @@ def main(job, out):
         X = chroma if name == "rules" else ear.notes(j["weights"][name], y); n = min(len(X), len(db))
         for order, g in zip(j["orders"], got):
             g[name] = place(j["songs"], order, (X[:n], db[:n], fl[:n]), j["usual"], j["hints"])
-            if name in j.get("fine", []): g[name] = [fine.added(j["songs"], r, y, j["weights"][name]) for r in g[name]]
+            if name in j.get("fine", []): g[name] = [fine.added(j["songs"], r, y) for r in g[name]]
         print(name, "done", flush=True)
     with open(out + ".part", "w") as f: json.dump(got, f)
     os.replace(out + ".part", out)
