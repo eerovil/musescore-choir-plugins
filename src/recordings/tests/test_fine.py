@@ -115,13 +115,28 @@ def test_a_sinking_choir_is_followed(song):
     assert np.interp([2, 10, 18, 26], at, how) == pytest.approx([0, -.33, -.67, -1], abs=.2)
 
 
-def test_a_shout_after_the_last_chord_does_not_hold_it(song, choir):
-    """A shout fits every note a little, so it fits the last chord better than silence does; it still is not the chord."""
-    y = choir(tune(TRUE) + [(p, TRUE[7], TRUE[7] + 3) for p in range(21, 109)])
-    real = ear.notes; shout = lambda *a, **k: (lambda X, O: (np.where(X == .95, .95, np.where(X > NONE, .8, X)), O))(*real(*a, **k))
-    ear.notes = shout
+@pytest.mark.parametrize("loud", [.6, .8])
+def test_a_shout_after_the_last_chord_does_not_hold_it(song, choir, monkeypatch, loud):
+    """A shout is heard a little on every note, so it fits the last chord better than silence does; it still is not the chord."""
+    y = choir(tune(TRUE)); real = ear.notes
+
+    def shouted(weights, y, *a, **k):  # on top of the singing, as the ear's clock has it
+        X, O = real(weights, y, *a, **k); X = X.copy(); u, v = (max(0, int(round((t - float(y[0]) + 1) * fine.FPS))) for t in (TRUE[7], TRUE[7] + 3))
+        X[u:v] = np.maximum(X[u:v], loud); return X, O
+    monkeypatch.setattr(ear, "notes", shouted)
     bars, end = fine.fine(song, row(TRUE[:8], 29.5), y, "W")
-    assert bars[7][0] == pytest.approx(TRUE[7], abs=.15)  # the last sung bar ends where the singing does, not at the shout's end
+    # the last sung bar ends where the singing does, not at the shout's end (3 s later); in the shout the last chord and "stopped" weigh the
+    # same, so it may go a few frames on
+    assert bars[7][0] == pytest.approx(TRUE[7], abs=.2)
+
+
+def test_an_ending_on_the_same_notes_is_held_to_its_end(tmp_path, choir):
+    """When the last chords repeat one chord, that chord's fit is no baseline against itself: its end stays where the singing stops."""
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48, i, i + 1) for i in range(4)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=5.0, points=[[float(i), i, 0.0] for i in range(5)])))
+    bars, end = fine.fine(str(tmp_path), row([10.0, 11.0, 12.0, 13.0, 14.0], 18.0, form="1-5"), choir([(48, 10, 14)]), "W")
+    assert bars[4][0] == pytest.approx(14, abs=.1)
 
 
 def test_short_chords_repeating_a_sounding_note_go_by_their_starts(tmp_path, choir):

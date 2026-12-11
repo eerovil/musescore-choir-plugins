@@ -165,10 +165,11 @@ def once(heard, starts, quiet, score, *layouts):
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
     at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
     # After the last chord nothing needs explaining: from there on every frame is weighed against "the singing has stopped" or, if more,
-    # against how well the song's chords fit it as a rule (their median), so a shout or applause that fits any chord a little does not hold the
+    # against how well the song's other chords fit it as a rule (the median of those not on the last chord's notes), so a shout or applause that fits any chord a little does not hold the
     # last one; the rests run at tempo
     hold[z + 1:] = stop[z + 1:] = 50; at[z + 2:] = np.minimum(n, at[z + 1] + np.round(np.cumsum(long[z + 1:]) * FPS).astype(np.int64))
-    after = np.maximum(rest, np.median(fit[:z + 1][sung[:z + 1]], 0)); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
+    other = sung & (R != R[z]).any(1); other[z + 1:] = False  # the last chord's own fit is no baseline for it
+    after = np.maximum(rest, np.median(fit[other], 0)) if other.any() else rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
     t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, np.full(K, TEMPO))
     if t[0] < 0: raise NoRoom
     return t / FPS, p
