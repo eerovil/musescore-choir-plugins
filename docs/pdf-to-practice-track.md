@@ -287,7 +287,9 @@ tempo, and then:
   A song that writes one verse's round out as bars of its own changes its bar count: run it with
   `--new-bars`. It then lines every recording up again against the new version
   (`src/sing_song/reline.py`: find.py for the sung order, then `align.py --published-cut` on the
-  recording's own audio, kept byte for byte), under `<out>/lineups/`. A doubtful find, a sung
+  recording's own audio, kept byte for byte), under `lineups/` in the run's folder,
+  `~/.local/state/musescore-choir-plugins/sing/<slug>/verses/` (its owner's only; a link to a folder
+  in it stops the run). A doubtful find, a sung
   order other than the score's, or an `ASK:` from align stops the run with a `check.wav` to
   listen to; `--asked` goes on with exactly those line-ups. `--form CHOIR/ID=1-9,1-9` gives a
   recording's sung bars by hand. A line-up that fails stops the run and `--asked` does not pass

@@ -46,13 +46,34 @@ def test_a_link_anywhere_under_a_tools_folder_into_a_copy_is_refused(copies, tmp
     out = tmp_path / "out"
     (out / "a" / "b").mkdir(parents=True)
     (out / "a" / "b" / "asked.json").symlink_to(main / "asked.json")      # need not exist yet
-    (out / "fine").symlink_to(tmp_path)                                     # a link elsewhere is fine
+    (tmp_path / "x.wav").write_bytes(b"")
+    (out / "fine.wav").symlink_to(tmp_path / "x.wav")                       # a file link elsewhere is fine
     with pytest.raises(SystemExit, match="inside this repository"):
         private.refuse_links_out(str(out))
     with pytest.raises(SystemExit):
         private.private_folder(str(out))
     (out / "a" / "b" / "asked.json").unlink()
     private.refuse_links_out(str(out))
+
+
+def test_a_folder_link_is_refused_whatever_it_leads_to(copies, tmp_path):
+    """An outside folder whose own child links into a copy: the walk does not follow folder links,
+    so any folder link at all is refused, and nothing is written in the copy (round 4 of #532)."""
+    main, _ = copies
+    outside, out = tmp_path / "outside", tmp_path / "out"
+    outside.mkdir()
+    (outside / "01-one").symlink_to(main)
+    out.mkdir()
+    (out / "songs").symlink_to(outside)
+    before = sorted(os.listdir(main))
+    with pytest.raises(SystemExit, match="link to a folder"):
+        private.refuse_links_out(str(out))
+    with pytest.raises(SystemExit, match="link to a folder"):
+        private.private_folder(str(out))
+    (outside / "01-one").unlink()
+    with pytest.raises(SystemExit, match="link to a folder"):           # a harmless target too
+        private.refuse_links_out(str(out))
+    assert sorted(os.listdir(main)) == before
 
 
 def test_a_private_folder_is_its_owners_only(copies, tmp_path):

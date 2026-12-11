@@ -48,11 +48,18 @@ def refuse_public(*paths: str) -> None:
 
 
 def refuse_links_out(folder: str) -> None:
-    """Stop when a link anywhere under `folder` (a tool's own output) leads into a copy of this
-    repository: a child folder, a temporary file, asked.json or parts/ the tool writes through it."""
+    """Stop when a link anywhere under `folder` (a tool's own output) could lead into a copy of this
+    repository. A link to a folder is refused whatever its target, since links further down it are
+    not looked at; a link to a file (or to nothing yet) only when it leads into a copy: asked.json,
+    a temporary file or a part the tool writes through it."""
     refuse_public(folder)
     for top, dirs, files in os.walk(folder):        # links are listed, not followed
-        refuse_public(*(os.path.join(top, n) for n in dirs + files if os.path.islink(os.path.join(top, n))))
+        links = [os.path.join(top, n) for n in dirs + files if os.path.islink(os.path.join(top, n))]
+        folders = [link for link in links if os.path.isdir(link)]
+        if folders:
+            raise SystemExit(f"{folders[0]} is a link to a folder: a tool's own output holds no folder "
+                             "links, so nothing in it is written through one into this public repository")
+        refuse_public(*links)
 
 
 def private_folder(path: str) -> str:

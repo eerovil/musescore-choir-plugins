@@ -147,8 +147,9 @@ The singer is not deterministic: two runs are two takes.
 
 The way to use it is step 8 of `docs/pdf-to-practice-track.md`. What holds it together:
 
-- It works on a copy in a temporary folder of its own (outside `--out`, removed when the run
-  ends, so no file under `--out` is taken for its own by name), takes the song's run lock, and builds and sings through
+- It works on a copy in a temporary folder of its own (outside the run's folder
+  `~/.local/state/musescore-choir-plugins/sing/<slug>/verses/`, removed when the run ends, so no file
+  in that folder is taken for its own by name), takes the song's run lock, and builds and sings through
   `main.py`'s own functions (`bundle_from`, `sing_bundle`, `made_bundle`).
 - The switch is one D1 batch (`src/song_app/switch.py`). It is written down first, under the song's
   progress folder (`switches/`) and in R2 under `switches/<version's prefix>`, which the site never serves, so the next run can tell

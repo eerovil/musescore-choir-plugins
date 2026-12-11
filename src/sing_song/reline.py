@@ -4,7 +4,7 @@ Each recording's published cut (its audio.mp3 on the site) is lined up as it is:
 sung bar order and the finer bar times, then align.py --published-cut writes the new timing.json.
 The audio is never cut or encoded again, so the timing is for the very bytes the site serves.
 
-Every line-up is kept under the run's --out, in a folder named by everything it was made from
+Every line-up is kept under the run's folder, in a folder named by everything it was made from
 (``key``): a person listens to its check.wav there, and a later run reuses that folder as it is,
 so what was listened to is what goes up. A line-up that failed is never reused.
 
@@ -127,7 +127,7 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     key = sha(json.dumps([switch.cut(recording), sha(audio), made_from, sha(midi), sha(score_timing),
                           form, keys, sung, tools()], sort_keys=True).encode())[:16]
     folder = os.path.join(out, "lineups", recording["choir"], recording["id"], key)
-    if in_repository(folder):    # checked where it is written: a link under --out may lead into a copy
+    if in_repository(folder):    # checked where it is written: a link under the run's folder may lead into a copy
         raise Failed(f"{folder} is inside this repository, which is public: line-ups go outside it")
     private.private_folder(os.path.join(out, "lineups"))       # the choir's audio: its owner's eyes only
     done = os.path.join(folder, "done.json")

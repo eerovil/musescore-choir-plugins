@@ -84,8 +84,13 @@ def test_the_answer_is_never_written_inside_the_public_repository(tmp_path):
     assert not os.path.exists(inside)
     out = tmp_path / "out"; (out / "songs").mkdir(parents=True); (out / "songs" / "01-one").symlink_to(find.HERE)
     (out / "places.json.part").symlink_to(os.path.join(find.HERE, "places.json.part"))   # a child link leads in too (#532)
-    with pytest.raises(SystemExit, match="outside"): find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", str(out)])
+    with pytest.raises(SystemExit, match="outside|link to a folder"): find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", str(out)])
     assert not os.path.exists(os.path.join(find.HERE, "score.mid")) and not os.path.exists(os.path.join(find.HERE, "places.json.part"))
+    # an outside folder link whose own child leads in: any folder link is refused (round 4 of #532)
+    outside, out2 = tmp_path / "outside", tmp_path / "out2"; outside.mkdir(); (outside / "01-one").symlink_to(find.HERE)
+    out2.mkdir(); (out2 / "songs").symlink_to(outside); before = sorted(os.listdir(find.HERE))
+    with pytest.raises(SystemExit, match="link to a folder"): find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", str(out2)])
+    assert sorted(os.listdir(find.HERE)) == before
 
 
 def test_bars_of_a_midi_file_follow_a_time_signature_in_eighths(tmp_path):

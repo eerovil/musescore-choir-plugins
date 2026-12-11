@@ -26,7 +26,8 @@ recording is lined up again against the new version (reline.py) and asked about 
 unsure; the switch moves each recording to its new cut with the lists (#532).
 
 A run that stops before the last step has changed nothing; run it again with --resume to keep
-what it sang.
+what it sang. Its files go in one folder of the song's own, its owner's only (out_folder), with no
+link to a folder in it, so none is written through a link into this public repository (#532).
 """
 import argparse
 import hashlib
@@ -299,8 +300,8 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
 
 def add(a, run_record, client, out):
     """The new verses: steps 2 to 5 above. What they are made from is copied into a folder this
-    run makes for itself, outside --out, and takes away when it ends however it ends: nothing under
-    --out is taken for the run's own by its name (#530)."""
+    run makes for itself, outside out_folder, and takes away when it ends however it ends: nothing in
+    out_folder is taken for the run's own by its name (#530)."""
     with tempfile.TemporaryDirectory(prefix=f"verses-{a.slug}-", ignore_cleanup_errors=True) as folder:
         made_from(a, run_record, client, out, folder)
 
@@ -514,11 +515,15 @@ def back(a, run_record, client, out):
                                           for r in found if r["choir"] in relined]) if relined else None)
 
 
+def out_folder(slug):
+    """Where a run's files go: the bundle, its asked.json and the line-ups kept for listening."""
+    return os.path.abspath(os.path.join(progress.state_dir(slug), "verses"))
+
+
 def run(a, run_record):
     if a.remote_only and not (os.environ.get("REMOTE_RUNNER") or "").strip():
         sys.exit("--remote-only needs REMOTE_RUNNER in .env")
-    out = os.path.abspath(a.out or f"/var/tmp/verses-{a.slug}")
-    private.private_folder(out)    # outside every copy of this public repository, its owner's only
+    out = private.private_folder(out_folder(a.slug))    # outside every copy of this public repository
     client = sing_song.site_client()
     if not a.dry_run:
         switch.settle(client, os.path.join(progress.state_dir(a.slug), "switches"), a.slug, keep_records, log)
@@ -545,7 +550,6 @@ def main(argv=None):
                          "of the order find.py hears (repeatable)")
     ap.add_argument("--asked", action="store_true",
                     help="go on with the recordings an earlier run showed on its ASK: lines")
-    ap.add_argument("--out", help="where the result goes (default /var/tmp/verses-<slug>)")
     ap.add_argument("--resume", action="store_true", help="keep the lines an earlier run already sang")
     for flag in ("--cpu", "--remote-only", "--fold-divisi", "--allow-silent"):
         ap.add_argument(flag, action="store_true", help="as in sing_song.py")

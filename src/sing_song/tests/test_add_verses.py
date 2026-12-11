@@ -30,7 +30,7 @@ class World:
     """One song, sung, on the jm list with one concert recording that sings two verses."""
 
     def __init__(self, tmp_path, monkeypatch):
-        self.site, self.out, self.sung = Site(), str(tmp_path / "out"), 0
+        self.site, self.sung = Site(), 0
         self.new = {"xml": music(words=2), "timing": TWICE}
         self.live("jm", OLD)
         self.recording("kevat", TWICE)
@@ -83,8 +83,12 @@ class World:
         for part, (_, credit) in zip(manifest["parts"], voices):
             part["voice"] = credit
 
+    @property
+    def out(self):
+        return add_verses.out_folder("laulu")
+
     def run(self, *args):
-        add_verses.main(["laulu", "--out", self.out, *args])
+        add_verses.main(["laulu", *args])
 
     def stops(self, *args):
         before = self.site.prefixes(), self.site.lined_up()
@@ -519,11 +523,14 @@ def test_back_stops_when_the_old_cut_is_gone(bars):
 
 
 @pytest.mark.parametrize("form", [(), ("--form", "jm/kevat=1-5")])
-def test_line_ups_never_go_inside_this_public_repository(bars, form):
-    inside = os.path.join(reline.ROOT, "verses-out-test")
-    bars.out = inside
-    assert "inside this repository" in str(bars.stops("--new-bars", *form))
-    assert not os.path.exists(inside) and bars.tools.calls == []
+def test_line_ups_never_go_inside_this_public_repository(bars, form, monkeypatch):
+    state = os.path.join(reline.ROOT, "verses-state-test")
+    monkeypatch.setenv("SING_STATE_DIR", state)
+    try:
+        assert "inside this repository" in str(bars.stops("--new-bars", *form))
+        assert not os.path.exists(bars.out) and bars.tools.calls == []     # only the song's run lock was taken
+    finally:
+        shutil.rmtree(state, ignore_errors=True)
     linked = os.path.join(os.path.dirname(bars.cleaned), "link")
     os.symlink(reline.ROOT, linked)                  # a link into it counts as inside
     with pytest.raises(reline.Failed):
@@ -533,8 +540,21 @@ def test_line_ups_never_go_inside_this_public_repository(bars, form):
 def test_a_link_under_out_into_a_copy_is_refused_before_anything_is_written(bars):
     os.makedirs(bars.out)
     os.symlink(reline.ROOT, os.path.join(bars.out, "lineups"))
-    assert "inside this repository" in str(bars.stops("--new-bars"))
+    assert "link to a folder" in str(bars.stops("--new-bars"))
     assert bars.tools.calls == [] and not os.path.exists(os.path.join(reline.ROOT, "jm"))
+
+
+def test_a_folder_link_whose_own_child_leads_into_a_copy_is_refused(bars, tmp_path):
+    """Round 4 of #532: work/ links to an outside folder whose pronunciation file links into a copy."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "01-one").symlink_to(reline.ROOT)
+    os.makedirs(bars.out)
+    os.symlink(outside, os.path.join(bars.out, "work"))
+    before = sorted(os.listdir(reline.ROOT))
+    for args in (("--new-bars",), ()):
+        assert "link to a folder" in str(bars.stops(*args))
+    assert bars.tools.calls == [] and sorted(os.listdir(reline.ROOT)) == before
 
 
 @pytest.mark.parametrize("child", ["asked.json", "parts"])
