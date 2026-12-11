@@ -285,7 +285,8 @@ or tempo, and then:
 - It stops, changing nothing, when bars, notes or tempo differ from the version on the site, or when
   a bar is played another number of times than it has lines of words.
 - `look:` lines name bars whose one line is sung every time though another voice has
-  more lines, or whose only line is stored on a later verse: check that it is a refrain or a second voice, not a missing verse.
+  more lines, or whose only line is stored on a later verse. Check that it is a refrain or a second
+  voice, not a missing verse.
 - `ASK:` lines (exit 5) name recordings that may show the wrong verse, because the choir sang the
   verses another number of times or in another order than the score plays them. Listen, then run it
   again with `--asked --resume`. The recording moves as it is; if its verses are wrong, line it up
