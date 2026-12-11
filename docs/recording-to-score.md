@@ -109,12 +109,11 @@ and a choir's slow attack differ by some hundredths):
 
 | recordings | with `--bars` | `align.py`'s own times |
 |---|---|---|
-| Dagstuhl, 804 bars | 92.8 % / 98.1 % | 82.2 % / 86.4 % |
-| RUBATO, 62 of the 66, 3,889 bars | 90.0 % / 94.8 % | 78.9 % / 84.0 % |
+| Dagstuhl, 804 bars | 98.1 % / 99.8 % | 82.2 % / 86.4 % |
+| RUBATO, 4,078 bars | 90.1 % / 94.9 % | 77.7 % / 82.9 % |
 
-In the other 4 of RUBATO `align.py` refused the times: the first or last bar line was outside the cut, and its own one for it
-came after the next bar's. Run the command without `--bars` then, or move `--start` or `--end`. The weakest spot is
-the first bar line after a held note.
+The settings were chosen with these recordings in view, so expect somewhat less elsewhere. The last bars can be wrong when
+shouting or applause follows at once.
 
 Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that
 concert nor its songs): 91 % of 361 songs had their start, end and bars right. When the search was also told how
