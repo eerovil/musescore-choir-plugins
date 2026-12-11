@@ -258,7 +258,7 @@ def song_language(song_dir, lang=None, change=None, words=()):
     foreign, _ = language_check.foreign_words(words)
     if language_check.looks_foreign(words):
         sys.exit("refused: no language saved and the words do not look Finnish (e.g. "
-                 f"{', '.join(foreign[:6])}). Set the language on the Start panel or run with --lang.")
+                 f"{', '.join(foreign[:6])}). Set the language on the Start panel or run sing_song.py with --lang.")
     return "fi"
 
 

@@ -153,7 +153,7 @@ for k, (m, row) in enumerate(runs):
         last_b, last_s = row[-1]; span = max(1e-9, (measures[m][-1]["b"] if measures[m] else last_b + 1) - last_b)
         return last_s + (nxt - last_s) * (beat - last_b) / span
     p = seen.get(m, 0); seen[m] = p + 1
-    lines = {n for e in measures[m] for n, (text, _) in e["verses"].items() if text}
+    lines = {n for e in measures[m] for n, (text, _) in e["verses"].items() if (text or "").strip()}
     # one line alone is sung every time, also on line 2: a second voice's words may stand there (#530)
     verse = p if p in lines else next(iter(lines)) if len(lines) == 1 else 0
     for e in measures[m]:

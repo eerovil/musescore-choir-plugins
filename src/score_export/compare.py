@@ -35,7 +35,7 @@ def _owner(parts: Sequence[Dict]):
 def _sounding(note, shift: int) -> int:
     pitch = note.find("pitch")
     return (int(pitch.findtext("octave")) * 12 + STEPS[pitch.findtext("step")]
-            + int(float(pitch.findtext("alter") or 0)) + shift)
+            + float(pitch.findtext("alter") or 0) + shift)
 
 
 def _measures(musicxml: bytes, parts: Sequence[Dict]):

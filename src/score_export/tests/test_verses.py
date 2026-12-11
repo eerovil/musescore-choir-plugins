@@ -54,7 +54,8 @@ def test_a_line_sung_every_time_is_named_where_it_may_be_a_mistake():
              verses.Line("B2", 1, (2,)), verses.Line("B2", 2, (2,))]
     assert verses.sung_every_time(lines, verses.rounds(TWICE)) == [
         "B1, bar 1: one line of words where another voice has 2; it is sung every time",
-        "B2, bar 2: words on line 2 only; they are sung all 2 times"]
+        "B2, bar 2: words on line 2 only; they are sung every time",
+        "B2, bar 3: words on line 2 only; they are sung the once it is played"]
 
 
 def test_two_voices_on_one_staff_with_a_line_each_are_no_second_verse(tmp_path):
@@ -123,3 +124,8 @@ def test_notes_moved_between_parts_on_one_staff_are_seen():
     parts = [{"name": "T1", "staff": 0, "voices": [1]}, {"name": "T2", "staff": 0, "voices": [2]}]
     wrong, _ = compare.differences(version(parts=parts), version(music(voice="2"), parts=parts))
     assert [w.split(",")[0] for w in wrong] == ["T1", "T2"]
+
+
+def test_a_quarter_tone_is_another_note():
+    sharp = music().replace(b"</step>", b"</step><alter>0.5</alter>", 1)
+    assert compare.differences(version(sharp), version())[0] == ["T1, bars 1: other notes"]

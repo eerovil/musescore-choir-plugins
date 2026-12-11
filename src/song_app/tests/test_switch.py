@@ -136,6 +136,20 @@ def settled(site, folder):
     return kept
 
 
+def test_a_batch_the_site_says_went_through_is_believed_only_from_the_rows(site):
+    op = plan(site)
+    client = client_of(site)
+    client.batch = lambda statements: None
+    with pytest.raises(publish.PublishError, match="still serves the old version"):
+        switch.send(client, op)
+
+
+def test_a_recording_hidden_before_the_run_is_found_to_be_told_about(site):
+    client = client_of(site)
+    lists = publish.site_lists(client, "laulu")
+    assert [r["id"] for r in switch.read_recordings(client, "laulu", lists, hidden=True)] == ["vanha"]
+
+
 def test_a_run_cut_off_after_the_switch_keeps_its_records_once(site, tmp_path):
     op = plan(site)
     switch.save(str(tmp_path), op)

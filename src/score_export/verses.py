@@ -116,7 +116,7 @@ def wrong_lines(lines: Sequence[Line], played: Dict[int, int]) -> List[str]:
 
 def sung_every_time(lines: Sequence[Line], played: Dict[int, int]) -> List[str]:
     """Words to look at: one line alone, sung each time, where another voice has several or where
-    it stands on a later verse's line and the bar is played more than once."""
+    it stands on a later verse's line."""
     most: Dict[int, int] = {}
     for line in lines:
         most[line.bar] = max(most.get(line.bar, 0), len(line.numbers))
@@ -124,9 +124,9 @@ def sung_every_time(lines: Sequence[Line], played: Dict[int, int]) -> List[str]:
                       f"{most[line.bar]}; it is sung every time")
                      for line in lines if len(line.numbers) == 1 and most[line.bar] > 1]
                     + [(line.part, line.bar, f"words on line {line.numbers[0]} only; they are sung "
-                        f"all {played[line.bar]} times")
+                        + ("every time" if played[line.bar] > 1 else "the once it is played"))
                        for line in lines if len(line.numbers) == 1 and most[line.bar] == 1
-                       and line.numbers != (1,) and played.get(line.bar, 0) > 1])
+                       and line.numbers != (1,) and played.get(line.bar)])
 
 
 def verse_bars(lines: Sequence[Line]) -> Set[int]:

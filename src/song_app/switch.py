@@ -23,7 +23,8 @@ from .publish import SAME_LISTS, Cloudflare, PublishError
 FILE = "switch.json"
 ROW = ("choir", "slug", "title", "prefix", "parts", "duration", *publish.CREDITS)
 
-# One JSON text per question, so a song with a hundred recordings is still three parameters.
+# json('changed') is no JSON, and that error is what fails the batch: D1 has no RAISE outside a
+# trigger. One JSON text per question, so a song with a hundred recordings is still three parameters.
 GUARD = (
     "SELECT json(CASE WHEN {lists} "
     "AND (SELECT COUNT(*) FROM recordings r JOIN json_each(?2) w "
@@ -54,12 +55,13 @@ def read_rows(client: Cloudflare, slug: str, only: Sequence[str] = ()) -> Dict[s
             for r in sorted(rows, key=lambda r: r["choir"]) if not only or r["choir"] in only}
 
 
-def read_recordings(client: Cloudflare, slug: str, lists: Dict[str, str]) -> List[Dict]:
-    """The recordings lined up with these versions, {list: prefix}."""
+def read_recordings(client: Cloudflare, slug: str, lists: Dict[str, str], hidden: bool = False) -> List[Dict]:
+    """The recordings lined up with these versions, {list: prefix}; `hidden`: those on the same
+    lists that are lined up with another version, which the site does not show."""
     columns = ("choir", "id", "content", "name", "song_prefix", "prefix")
     rows = publish._rows(client.query(
         f"SELECT {', '.join(columns)} FROM recordings WHERE slug = ? ORDER BY choir, id", [slug]), columns)
-    return [r for r in rows if lists.get(r["choir"]) == r["song_prefix"]]
+    return [r for r in rows if r["choir"] in lists and (lists[r["choir"]] == r["song_prefix"]) != hidden]
 
 
 def cut(recording: Dict) -> Dict:
@@ -118,7 +120,7 @@ def send(client: Cloudflare, op: Dict) -> None:
         failed = exc
     lists = publish.site_lists(client, op["slug"])
     went = outcome(op, lists)
-    if went["new"] or failed is None:
+    if went["new"] or (failed is None and not went["old"]):
         return
     added = [c for c in lists if c not in op["lists"]] if op["every_list"] else []
     if went["other"] or added:
@@ -128,7 +130,8 @@ def send(client: Cloudflare, op: Dict) -> None:
     if sorted(map(json.dumps, map(cut, live))) != sorted(map(json.dumps, op["recordings"])):
         raise Changed("a recording of the song was added or changed meanwhile; nothing was changed",
                       recordings_only=True)
-    raise PublishError(f"the switch did not go through, nothing was changed: {failed}")
+    raise PublishError(f"the switch did not go through, nothing was changed: "
+                       f"{failed or 'the site says it did, and still serves the old version'}")
 
 
 # ---------------------------------------------------------------------------

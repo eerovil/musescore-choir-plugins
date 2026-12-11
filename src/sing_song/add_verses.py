@@ -310,6 +310,9 @@ def add(a, run_record, client, out):
         ask(a, out, key, questions(client, found, new["timing"], verses.verse_bars(words)))
     recordings = switch.read_recordings(client, a.slug, prefixes(rows))
     describe(rows, next(iter(live.values())), new, recordings)
+    for r in switch.read_recordings(client, a.slug, prefixes(rows), hidden=True):
+        log(f"{r['choir']}: {r['name']} is hidden already, lined up with an earlier version, and stays so: "
+            "line it up again to show it")
     check(recordings)
     if a.dry_run:
         log("dry run: nothing was changed")
