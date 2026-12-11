@@ -95,6 +95,19 @@ def freeze(slug, folder):
         return cleaned, song.data
 
 
+def freeze_words(pronounce, folder):
+    """`pronounce` reading the choirs' files of readings from copies in `folder`, taken once and
+    checked alike there: the singer reads the copies, and the fingerprint names them."""
+    copies = []
+    for i, path in enumerate(p for p in pronounce["CHOIR_WORDS"].split(os.pathsep) if p):
+        copies.append(os.path.join(folder, f"choir-words-{i}.json"))
+        shutil.copyfile(path, copies[-1])
+    if len({json.dumps(sing_song.choir_words(c), sort_keys=True) for c in copies}) > 1:
+        sys.exit("the choirs spell different words in choirs/<choir>.json: do each list with --only")
+    return dict(pronounce, CHOIR_WORDS=os.pathsep.join(copies),
+                SONG_PRONOUNCE=os.path.join(folder, song_places.FILE)), copies
+
+
 def fingerprint(a, folder, data, version, words):
     """Names everything a version is made from, so that a second run knows its own work.
     `words` are the choirs' files of readings."""
@@ -137,8 +150,10 @@ def sung_by(parts, data, score):
         sys.exit(f"the site says a voice this singer does not have for {', '.join(unknown)}")
     if all(p.get("voice") for p in parts):
         return [sing_song.VOICES[p["voice"]] for p in parts]
-    voices = sing_song.voices_for(parts, (None, {}), data.get("voicing"), sing_song.part_clefs(score, len(parts)))
-    log("the site names no voices; singing with " + ", ".join(f"{p['name']} {v[1]}" for p, v in zip(parts, voices)))
+    given = sing_song.voices_for(parts, (None, {}), data.get("voicing"), sing_song.part_clefs(score, len(parts)))
+    voices = [sing_song.VOICES[p["voice"]] if p.get("voice") else v for p, v in zip(parts, given)]
+    log("the site names no voice for " + ", ".join(f"{p['name']} (singing with {v[1]})"
+                                                    for p, v in zip(parts, voices) if not p.get("voice")))
     return voices
 
 
@@ -278,10 +293,9 @@ def add(a, run_record, client, out):
     pronounce = sing_song.pronounce_env(a.slug, list(rows))
     folder = os.path.join(out, "input")
     cleaned, data = freeze(a.slug, folder)
-    pronounce["SONG_PRONOUNCE"] = os.path.join(folder, song_places.FILE)
-    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None,
-                      [p for p in pronounce["CHOIR_WORDS"].split(os.pathsep) if p])
-    made = [switch.made_by(client, row["prefix"]) for row in rows.values()]
+    pronounce, words = freeze_words(pronounce, folder)
+    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words)
+    made = [switch.made_by(client, choir, a.slug, row["prefix"]) for choir, row in rows.items()]
     if all(op and op["input"] == key for op in made):
         log(f"nothing to do: {', '.join(rows)} already {'has' if len(rows) == 1 else 'have'} "
             "the version made from this score")
@@ -323,7 +337,9 @@ def add(a, run_record, client, out):
                 # its bars still line up; whether it sings the new notes only a listen tells
                 doubted.append({**switch.cut(r), "name": r["name"], "doubts": ["the notes changed"],
                                 "question": "Does it still sing with the score? It moves to the new version as it is."})
-        ask(a, out, key, asked + doubted)
+        ask(a, out, approval, asked + doubted)
+    # a yes is to this score against these live versions: a list published again asks again
+    approval = key + " against " + publish.lists_param(prefixes(rows))
     recordings = switch.read_recordings(client, a.slug, prefixes(rows))
     describe(rows, next(iter(live.values())), new, recordings)
     for r in switch.read_recordings(client, a.slug, prefixes(rows), hidden=True):
@@ -361,7 +377,7 @@ def add(a, run_record, client, out):
 def back(a, run_record, client, out):
     """The version this command replaced, copied into a fresh folder, and its recordings with it."""
     rows = site_rows(client, a.slug, a.only)
-    made = {choir: switch.made_by(client, row["prefix"]) for choir, row in rows.items()}
+    made = {choir: switch.made_by(client, choir, a.slug, row["prefix"]) for choir, row in rows.items()}
     for choir, op in made.items():
         if op is None:
             sys.exit(f"the version on {choir} was not made by this command, so there is no way back from it here")
@@ -370,7 +386,8 @@ def back(a, run_record, client, out):
     earlier = {choir: op["lists"][choir]["old"] for choir, op in made.items()}
     for row in earlier.values():
         switch.version_files(client, row["prefix"])
-    key = "back to " + ", ".join(row["prefix"] for row in earlier.values())
+    key = ("back to " + ", ".join(row["prefix"] for row in earlier.values())
+           + " from " + ", ".join(row["prefix"] for row in rows.values()))
 
     def check(found):
         asked = []
@@ -380,7 +397,14 @@ def back(a, run_record, client, out):
             if later:
                 was = on_site(client, row)
                 lines = {bar for bar, n in compare.word_numbers(was["musicxml"]).items() if n > 1}
-                asked += questions(client, later, was["timing"], lines)
+                doubted = questions(client, later, was["timing"], lines)
+                stops, other, _ = compare.differences(on_site(client, rows[choir]), was)
+                if stops or other:
+                    # made against other notes: whether it sings with the earlier ones only a listen tells
+                    doubted += [{**switch.cut(r), "name": r["name"], "doubts": ["the notes changed"],
+                                 "question": "Does it still sing with the earlier score? It moves back as it is."}
+                                for r in later if not any(switch.cut(q) == switch.cut(r) for q in doubted)]
+                asked += doubted
         ask(a, out, key, asked)
     recordings = switch.read_recordings(client, a.slug, prefixes(rows))
     for choir, row in earlier.items():

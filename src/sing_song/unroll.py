@@ -117,7 +117,8 @@ for m in staff.findall("Measure"):
             if LINE == "": n = ns[0]
             # a voice-2 note tied from the one before holds it: it borrows no word (musescore-choir-plugins#434)
             held = n.find("Spanner[@type='Tie']/prev") is not None
-            lyrics = el.findall("Lyrics") or (borrow.get(round(pos, 4), []) if borrow is not None and not held else [])
+            own = el.findall("Lyrics")
+            lyrics = own or (borrow.get(round(pos, 4), []) if borrow is not None and not held else [])
             verses = {int(l.findtext("no") or 0): (l.findtext("text"), l.findtext("syllabic")) for l in lyrics}
             starts = len(el.findall("Spanner[@type='Slur']/next")); ends = len(el.findall("Spanner[@type='Slur']/prev"))
             for gi, g in enumerate(graces):  # the syllable on the first grace note, the rest held over
@@ -126,7 +127,7 @@ for m in staff.findall("Measure"):
                 verses = {}
             evs.append({"pitch": int(n.findtext("pitch")), "a": pos, "b": pos + d, "at": pos, "verses": verses,
                         "tie": n.find("Spanner[@type='Tie']/next") is not None,
-                        "tied_back": n.find("Spanner[@type='Tie']/prev") is not None,
+                        "tied_back": n.find("Spanner[@type='Tie']/prev") is not None, "borrowed": bool(lyrics) and not own,
                         "melisma": (slur > 0 or (not lyrics and extender)) if not graces else True, "tup": tup != 1.0})
             graces = []
             if lyrics: extender = any((l.findtext("ticks") or l.findtext("ticks_f") or "0") not in ("0", "0/1") for l in lyrics)
@@ -153,10 +154,15 @@ for k, (m, row) in enumerate(runs):
         last_b, last_s = row[-1]; span = max(1e-9, (measures[m][-1]["b"] if measures[m] else last_b + 1) - last_b)
         return last_s + (nxt - last_s) * (beat - last_b) / span
     p = seen.get(m, 0); seen[m] = p + 1
-    lines = {n for e in measures[m] for n, (text, _) in e["verses"].items() if (text or "").strip()}
-    # one line alone is sung every time, also on line 2: a second voice's words may stand there (#530)
-    verse = p if p in lines else next(iter(lines)) if len(lines) == 1 else 0
+    # one line alone is sung every time, also on line 2: a second voice's words may stand there
+    # (#530). A voice's own lines and the ones it borrows from voice 1 are counted apart.
+    def line_of(borrowed):
+        lines = {n for e in measures[m] if bool(e.get("borrowed")) == borrowed
+                 for n, (text, _) in e["verses"].items() if (text or "").strip()}
+        return p if p in lines else next(iter(lines)) if len(lines) == 1 else 0
+    verses_here = {False: line_of(False), True: line_of(True)}
     for e in measures[m]:
+        verse = verses_here[bool(e.get("borrowed"))]
         sec = at(e["b"]) - at(e["a"])
         if e["pitch"] is None:
             notes.append({"pitch": None, "beats": e["b"] - e["a"], "syl": None, "sec": sec}); tie_prev = False; continue

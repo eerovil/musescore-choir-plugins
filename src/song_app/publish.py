@@ -963,10 +963,10 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
                                     lists_param(lists)])
     if not any(result.get("results") for result in written):
         # Nothing written, or written by a first try whose answer was lost: the row says which.
+        # Its files stay either way: a try that went through and was replaced since may already
+        # have a recording lined up with it, and the site's prune retires an unused one (#184).
         row = live_row(client, choir, slug)
         if not row or row.get("prefix") != prefix:
-            for key in files:
-                client.delete(key)
             raise PublishedMeanwhile(choir)
     lists[choir] = prefix
 

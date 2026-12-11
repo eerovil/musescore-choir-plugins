@@ -289,6 +289,8 @@ tempo, and then:
 - Notes added or changed for a later verse (its own rhythm, in the same bars) stop it on an
   `ASK: <list>, the notes:` line, with each recording of that list: check that verse 1's notes are
   as they were and listen to the recordings with the new score, then run again with `--asked`.
+  A yes holds only for the versions the lists served when it was asked: a list published again
+  meanwhile asks again. `--back` asks the same about a recording made after the switch.
 - `look:` lines name bars whose one line is sung every time though another voice has
   more lines, or whose only line is stored on a later verse. Check that it is a refrain or a second
   voice, not a missing verse.

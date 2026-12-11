@@ -191,7 +191,25 @@ def test_a_publish_to_a_new_list_begun_before_the_switch_adds_no_old_version(sit
     with pytest.raises(publish.PublishedMeanwhile):
         publish_later(site, begun, tmp_path, "naiskuoro")
     assert "naiskuoro" not in site.prefixes() and site.lined_up()["jm/kevat"] == "jm/new/"
-    assert not [k for k in site.objects if k.startswith("songs/naiskuoro/")]
+
+
+def test_a_publish_whose_answer_was_lost_and_then_replaced_deletes_none_of_its_files(site, tmp_path,
+                                                                                     monkeypatch):
+    monkeypatch.setattr(publish.time, "sleep", lambda s: None)
+    real, tries = site.__call__, []
+
+    def lost(request, timeout=None):
+        reply = real(request, timeout)
+        if request.data and b"INSERT INTO songs" in request.data and not tries:
+            tries.append(1)
+            site.song("jm", "jm/other/")           # written, then another publish, then the retry
+            raise urllib.error.HTTPError("u", 500, "boom", {}, io.BytesIO(b"{}"))
+        return reply
+    begun = publish.site_lists(client_of(site), "laulu")
+    with pytest.raises(publish.PublishedMeanwhile):
+        publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path, ("T1",)),
+                        client=publish.Cloudflare(CONFIG, lost), lists=begun)
+    assert tries and [k for k in site.objects if k.startswith("songs/jm/laulu/")]
 
 
 def test_a_publish_begun_before_a_test_list_switch_leaves_the_newer_test_row(site, tmp_path):
@@ -233,3 +251,14 @@ def test_an_earlier_version_with_a_file_gone_is_refused(site):
     del site.objects["jm/old/parts/1-T1.mp3"]
     with pytest.raises(publish.PublishError, match="parts/1-T1.mp3 is gone"):
         switch.copy_version(client_of(site), "jm", "laulu", {"prefix": "jm/old/"}, lambda m: None)
+
+
+def test_an_operation_is_taken_only_by_the_list_and_version_it_names(site):
+    op = plan(site)
+    client = client_of(site)
+    switch.attach(client, op)
+    assert switch.made_by(client, "jm", "laulu", "jm/new/")["id"] == op["id"]
+    # a copy of it under another list's or song's version (a moved folder) is not that list's way back
+    site.objects[switch.journal("naiskuoro/new/")] = site.objects[switch.journal("jm/new/")]
+    assert switch.made_by(client, "naiskuoro", "laulu", "naiskuoro/new/") is None
+    assert switch.made_by(client, "jm", "toinen", "jm/new/") is None

@@ -150,7 +150,7 @@ The way to use it is step 8 of `docs/pdf-to-practice-track.md`. What holds it to
 - It works on a copy (`<out>/input/`), takes the song's run lock, and builds and sings through
   `main.py`'s own functions (`bundle_from`, `sing_bundle`, `made_bundle`).
 - The switch is one D1 batch (`src/song_app/switch.py`). It is written down first, under the song's
-  progress folder (`switches/`) and as `switch.json` beside the version, so the next run can tell
+  progress folder (`switches/`) and in R2 under `switches/<version's prefix>`, which the site never serves, so the next run can tell
   whether a switch went through when its answer was lost. Nothing is ever sent twice.
 - A publish and a switch cannot undo each other: each names the versions it read, and the later one
   is refused if they changed (`publish.SAME_LISTS`, `switch.GUARD`).

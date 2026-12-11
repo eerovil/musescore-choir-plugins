@@ -6,8 +6,9 @@ new version. The batch opens with a guard that fails it, undoing all of it, unle
 lists and their recordings are exactly as they were read. This is the only code that moves
 recordings.
 
-Before a batch is sent, what it will do is written down as an operation: on disk, and as
-``switch.json`` in each new version's folder. New version names are never reused, so the rows
+Before a batch is sent, what it will do is written down as an operation: on disk, and in R2 as
+``switches/<version's prefix>switch.json``, outside every folder the site serves (#531 review:
+it names every list's rows and recordings, so a reader of one list must not get it). New version names are never reused, so the rows
 say afterwards whether an operation went through, also when its answer was lost (``settle``).
 """
 import json
@@ -21,6 +22,12 @@ from . import publish
 from .publish import SAME_LISTS, Cloudflare, PublishError
 
 FILE = "switch.json"
+PRIVATE = "switches/"   # no site route serves a key outside a song's own folder
+
+
+def journal(prefix: str) -> str:
+    """Where the operation that made the version at `prefix` is kept."""
+    return PRIVATE + prefix + FILE
 ROW = ("choir", "slug", "title", "prefix", "parts", "duration", *publish.CREDITS)
 
 # json('changed') is no JSON, and that error is what fails the batch: D1 has no RAISE outside a
@@ -189,11 +196,17 @@ def settle(client: Cloudflare, folder: str, slug: str, keep: Callable[[Dict, Lis
             save(folder, {**op, "settled": "replaced"})
 
 
-def made_by(client: Cloudflare, prefix: str) -> Optional[Dict]:
-    """The operation that made the version at `prefix`, or None for an ordinary publish's."""
-    if not any(o["key"] == prefix + FILE for o in client.list(prefix)):
+def made_by(client: Cloudflare, choir: str, slug: str, prefix: str) -> Optional[Dict]:
+    """The operation that made `choir`'s version at `prefix`, or None for an ordinary publish's.
+    One that does not name this list, song and version as its own is not taken."""
+    key = journal(prefix)
+    if not any(o["key"] == key for o in client.list(key)):
         return None
-    return json.loads(client.get(prefix + FILE))
+    op = json.loads(client.get(key))
+    mine = (op.get("lists") or {}).get(choir) or {}
+    if op.get("slug") != slug or (mine.get("new") or {}).get("prefix") != prefix:
+        return None
+    return op
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +250,8 @@ def copy_version(client: Cloudflare, choir: str, slug: str, row: Dict,
 
 
 def attach(client: Cloudflare, op: Dict) -> None:
-    """Put `op` beside the files of every version it makes live: the way back reads it there."""
+    """Keep `op` for every version it makes live, where the site serves none of it: the way back
+    reads it there."""
     data = json.dumps(op, ensure_ascii=False).encode()
     for change in op["lists"].values():
-        client.put(change["new"]["prefix"] + FILE, data, "application/json")
+        client.put(journal(change["new"]["prefix"]), data, "application/json")

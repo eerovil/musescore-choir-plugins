@@ -71,6 +71,7 @@ class World:
 
     def sing(self, a, run_record, manifest, cleaned, out, work, voices, lang, groups, pronounce):
         self.sung += 1
+        self.pronounce = pronounce
         assert voices == [sing_song.LOW] and lang == "fi"
         os.makedirs(os.path.join(out, "parts"), exist_ok=True)
         with open(os.path.join(out, "parts", "1-T1.mp3"), "wb") as f:
@@ -200,6 +201,7 @@ def test_back_brings_the_earlier_version_and_its_recordings(world):
     duration, = world.site.db.execute("SELECT duration FROM songs").fetchone()
     assert duration == 10 and (world.record()["note"], world.record()["prefix"]) == ("first", live)
     assert "already back" in world.stops("--back")
+    assert world.stops("--asked", "--resume") == add_verses.EXIT_ASK   # the yes was to another live version
     world.run("--asked", "--resume")                          # and the new verses can come again
     assert world.site.objects[world.site.prefixes()["jm"] + "parts/1-T1.mp3"] == b"new voice"
 
@@ -255,7 +257,45 @@ def test_another_run_of_the_song_is_waited_for(world):
     os.close(held)
 
 
-def test_the_operation_beside_the_files_names_what_was_replaced(world):
+def test_the_operation_is_kept_where_the_site_serves_none_of_it(world):
     world.run()
-    op = switch.made_by(publish.Cloudflare(CONFIG, world.site), world.site.prefixes()["jm"])
+    new = world.site.prefixes()["jm"]
+    op = switch.made_by(publish.Cloudflare(CONFIG, world.site), "jm", "laulu", new)
     assert op["lists"]["jm"]["old"]["prefix"] == OLD and op["recordings"][0]["id"] == "kevat"
+    assert not [k for k in world.site.objects if k.startswith("songs/") and k.endswith(switch.FILE)]
+
+
+def test_a_yes_to_changed_notes_is_asked_again_when_the_list_was_published_again(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    assert world.stops() == add_verses.EXIT_ASK
+    world.live("jm", "songs/jm/laulu/20260202T000000Z/", music("CDG"))   # other notes, the same question
+    assert world.stops("--asked") == add_verses.EXIT_ASK and world.sung == 0
+
+
+def test_back_asks_about_a_later_recording_made_against_other_notes(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    world.stops()
+    world.run("--asked")
+    world.recording("syksy", ONCE, content="bb", song_prefix=world.site.prefixes()["jm"])   # its rounds fit
+    capsys.readouterr()
+    assert world.stops("--back") == add_verses.EXIT_ASK
+    assert "ASK: jm, syksy: the notes changed. Does it still sing with the earlier score?" in capsys.readouterr().out
+    world.run("--back", "--asked")
+    assert set(world.site.lined_up().values()) == {world.site.prefixes()["jm"]}
+
+
+def test_the_singer_reads_a_copy_of_the_choirs_readings_taken_once(world, monkeypatch, tmp_path):
+    words = tmp_path / "jm.json"
+    words.write_text('{"hodie": "hoe dee ay"}')
+    monkeypatch.setattr(sing_song, "pronounce_env", lambda slug, choirs: {"SONG_PRONOUNCE": "x",
+                                                                          "CHOIR_WORDS": str(words)})
+    world.run()
+    copy, = world.pronounce["CHOIR_WORDS"].split(os.pathsep)
+    assert copy.startswith(world.out) and json.loads(open(copy).read()) == {"hodie": "hoe dee ay"}
+    assert world.pronounce["SONG_PRONOUNCE"].startswith(world.out)
+
+
+def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monkeypatch):
+    monkeypatch.setattr(sing_song, "part_clefs", lambda score, n: [None] * n)
+    parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}]
+    assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW]

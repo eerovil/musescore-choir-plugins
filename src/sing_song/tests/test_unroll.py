@@ -142,3 +142,14 @@ def test_a_voice_with_one_line_of_words_sings_it_each_time_whatever_its_number(t
     score = voice(72, (0, "eka"), (1, "toka")) + voice(60, (1, "muu"))
     assert [n[1] for n in unroll(tmp_path, score, timing, "high")] == ["eka", "toka"]
     assert [n[1] for n in unroll(tmp_path, score, timing, "low")] == ["muu", "muu"]
+
+
+def test_a_lower_voice_sings_its_own_one_line_beside_words_it_borrows(tmp_path):
+    # #531 review: voice 2 has its own line 2 on one chord and borrows voice 1's line 1 on the next
+    def chord(pitch, *lyrics):
+        words = "".join(f"<Lyrics><no>{n}</no><text>{t}</text></Lyrics>" for n, t in lyrics)
+        return f"<Chord><durationType>half</durationType>{words}<Note><pitch>{pitch}</pitch></Note></Chord>"
+    score = ("<voice>" + chord(72, (0, "a")) + chord(74, (0, "b")) + "</voice>"
+             "<voice>" + chord(60, (1, "muu")) + chord(62) + "</voice>")
+    timing = {"points": [[0, 0, 0], [4, 0, 4]], "duration": 4, "measures": 1}
+    assert [n[1] for n in unroll(tmp_path, score, timing, "low")] == ["muu", "b"]
