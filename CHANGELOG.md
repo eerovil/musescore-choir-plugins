@@ -7,6 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings
+  its notes there. A bar the choir skipped, such as an unsung intro bar, is now left out of the song's bars and its sung order. (#535)
 - **Publish**: `add_verses.py <slug> --new-bars` publishes a song whose verse is written out as bars of its own:
   it lines every concert recording up again against the new score, asks you to listen where it is unsure, and
   switches the song only when every recording is lined up. `align.py --published-cut` lines up a published cut as it is. (#532)

@@ -62,8 +62,71 @@ def test_a_line_further_off_than_one_round_reaches_gets_home(song, choir):
 
 
 def test_a_bar_place_stepped_over_is_laid_between_its_neighbours(song, choir):
-    bars, _ = fine.fine(song, row(TRUE[:8], 29.5, left=(3,)), choir(tune(TRUE)), "W")
+    r = row(TRUE[:8], 29.5, left=(3,)); y = choir(tune(TRUE)); bars, _ = fine.fine(song, r, y, "W")
     assert [b[2] for b in bars] == list(range(8)) and bars[3][0] == pytest.approx(TRUE[3], abs=.06)
+    assert fine.added(song, r, y, "W")["given"]["form"] == "1-8"
+
+
+def test_a_bar_place_stepped_over_that_nobody_sang_is_left_out(song, choir):
+    lines = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0]; places = [0, 1, 2, 4, 5, 6, 7]  # the choir goes from bar 3 to bar 5
+    y = choir([(TUNE[k], u, v) for k, u, v in zip(places, lines, lines[1:]) if TUNE[k]])
+    r = dict(row(lines, 24.0), bars=[[s, k, k] for s, k in zip(lines, places)])
+    bars, _ = fine.fine(song, r, y, "W")
+    assert [b[2] for b in bars] == places and [b[0] for b in bars[:6]] == pytest.approx(lines[:6], abs=.1)
+    assert fine.added(song, r, y, "W")["given"]["form"] == "1-3,5-8"
+
+
+def test_when_only_one_of_laid_and_left_out_can_be_timed_that_one_is_used(song, choir, monkeypatch):
+    r = row(TRUE[:8], 29.5, left=(3,)); y = choir(tune(TRUE)); real = fine.settle
+    def settle(folder, row, y, weights, fill):
+        if fill: raise fine.NoRoom
+        return real(folder, row, y, weights, fill)
+    monkeypatch.setattr(fine, "settle", settle)
+    assert [b[2] for b in fine.fine(song, r, y, "W")[0]] == [0, 1, 2, 4, 5, 6, 7]
+    monkeypatch.setattr(fine, "settle", lambda *a: (_ for _ in ()).throw(fine.NoRoom()))
+    assert fine.added(song, r, y, "W")["given"] == {}
+
+
+L = [10.0 + 2 * i for i in range(9)]  # bars of 2 s
+
+
+def sang(song, choir, bars, places, lines=L, end=26.0):
+    """The places fine() lays for a row that steps over a bar, the choir singing bars (place: start, end)."""
+    y = choir([(TUNE[k], u, v) for k, (u, v) in bars.items() if TUNE[k]])
+    r = dict(row(lines, end), bars=[[lines[k], k, k] for k in places])
+    return [b[2] for b in fine.fine(song, r, y, "W")[0]]
+
+
+def test_a_bar_stepped_over_where_the_choir_is_silent_is_left_out(song, choir):
+    bars = {0: (10, 12), 1: (12, 14), 2: (14, 16), 4: (18, 20), 5: (20, 22), 6: (22, 24)}  # silence 16-18 where bar 3 would be
+    assert sang(song, choir, bars, [0, 1, 2, 4, 5, 6, 7]) == [0, 1, 2, 4, 5, 6, 7]
+
+
+def test_a_bar_stepped_over_next_to_the_last_chord_is_laid_when_it_is_sung(song, choir):
+    bars = {k: (L[k], L[k + 1]) for k in range(7)}
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 6, 7]) == list(range(8))  # bar 5 stepped over, bar 6 the last chord
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 5, 7]) == list(range(8))  # the last chord itself stepped over
+
+
+def test_a_bar_stepped_over_after_the_last_sung_chord_is_left_out(song, choir):
+    bars = {k: (L[k], L[k + 1]) for k in range(6)}  # the choir stops after bar 5: bar 6 is never sung
+    assert sang(song, choir, bars, [0, 1, 2, 3, 4, 5, 7]) == [0, 1, 2, 3, 4, 5, 7]
+
+
+def test_of_two_bars_stepped_over_only_the_one_sung_is_laid(song, choir):
+    lines = [10.0, 12.0, 14.0, 16.0, 16.0, 18.0, 20.0, 22.0, 24.0]  # by place: place.py goes from bar 2 to bar 5
+    for sung in (3, 4):  # the choir sings bar 3 and skips bar 4, then the other way round
+        bars = {0: (10, 12), 1: (12, 14), 2: (14, 16), sung: (16, 18), 5: (18, 20), 6: (20, 22)}
+        assert sang(song, choir, bars, [0, 1, 2, 5, 6, 7], lines) == [0, 1, 2, sung, 5, 6, 7]
+
+
+def test_a_bar_stepped_over_in_a_repeat_is_laid_only_on_the_pass_it_is_sung(song, choir):
+    for first in (True, False):  # the choir sings bar 2 on the first pass and skips it on the second, then the other way round
+        passes = [[0, 1, 2, 3, 4], [0, 1, 3, 4]] if first else [[0, 1, 3, 4], [0, 1, 2, 3, 4]]; t = 10.0; sung = []; bars = []
+        for places in passes:
+            for k in places: sung.append((TUNE[k], t, t + 2)); bars.append([t, k, k]); t += 2
+        r = dict(slug="", key=0, start=10.0, end=t, form="1-5,1-5", bars=[b for b in bars if b[2] != 2])  # place.py steps over bar 2 on both
+        assert [b[2] for b in fine.fine(song, r, choir(sung), "W")[0]] == passes[0] + passes[1]
 
 
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
