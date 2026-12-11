@@ -62,8 +62,18 @@ def test_a_line_further_off_than_one_round_reaches_gets_home(song, choir):
 
 
 def test_a_bar_place_stepped_over_is_laid_between_its_neighbours(song, choir):
-    bars, _ = fine.fine(song, row(TRUE[:8], 29.5, left=(3,)), choir(tune(TRUE)), "W")
+    r = row(TRUE[:8], 29.5, left=(3,)); y = choir(tune(TRUE)); bars, _ = fine.fine(song, r, y, "W")
     assert [b[2] for b in bars] == list(range(8)) and bars[3][0] == pytest.approx(TRUE[3], abs=.06)
+    assert fine.added(song, r, y, "W")["given"]["form"] == "1-8"
+
+
+def test_a_bar_place_stepped_over_that_nobody_sang_is_left_out(song, choir):
+    lines = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0]; places = [0, 1, 2, 4, 5, 6, 7]  # the choir goes from bar 3 to bar 5
+    y = choir([(TUNE[k], u, v) for k, u, v in zip(places, lines, lines[1:]) if TUNE[k]])
+    r = dict(row(lines, 24.0), bars=[[s, k, k] for s, k in zip(lines, places)])
+    bars, _ = fine.fine(song, r, y, "W")
+    assert [b[2] for b in bars] == places and [b[0] for b in bars[:6]] == pytest.approx(lines[:6], abs=.1)
+    assert fine.added(song, r, y, "W")["given"]["form"] == "1-3,5-8"
 
 
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):

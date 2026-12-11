@@ -373,9 +373,9 @@ def sung_to(r, db, flat):
     return round(next((f for f in range(i, last) if over[f]), last) / FPS, 2)
 
 
-def sung_order(bars, points):
+def sung_order(bars, points, gap=GAP):
     """align.py's --form for a row's bars, named as align.py in_form does: by the number the site shows,
-    or on a score with its own repeats by the bar's place in play order (its play_bars)."""
+    or on a score with its own repeats by the bar's place in play order (its play_bars). A step of up to gap bars is one run."""
     starts, play, names = [], [], []
     for i, (s, m, b) in enumerate(points):
         if i == 0 or points[i - 1][1] != m or b < points[i - 1][2]:
@@ -385,7 +385,7 @@ def sung_order(bars, points):
     if len(set(names)) < len(names): names = play
     runs = []
     for _, _, i in bars:
-        if runs and 0 < i - runs[-1][1] <= GAP: runs[-1][1] = i
+        if runs and 0 < i - runs[-1][1] <= gap: runs[-1][1] = i
         else: runs.append([i, i])
     return ",".join(f"{names[lo] + 1}-{names[hi] + 1}" for lo, hi in runs)
 
