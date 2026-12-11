@@ -65,7 +65,7 @@ def read_rows(client: Cloudflare, slug: str, only: Sequence[str] = ()) -> Dict[s
 def read_recordings(client: Cloudflare, slug: str, lists: Dict[str, str], hidden: bool = False) -> List[Dict]:
     """The recordings lined up with these versions, {list: prefix}; `hidden`: those on the same
     lists that are lined up with another version, which the site does not show."""
-    columns = ("choir", "id", "content", "name", "song_prefix", "prefix")
+    columns = ("choir", "id", "content", "name", "song_prefix", "prefix", "duration")
     rows = publish._rows(client.query(
         f"SELECT {', '.join(columns)} FROM recordings WHERE slug = ? ORDER BY choir, id", [slug]), columns)
     return [r for r in rows if r["choir"] in lists and (lists[r["choir"]] == r["song_prefix"]) != hidden]
@@ -78,14 +78,19 @@ def cut(recording: Dict) -> Dict:
 
 def operation(kind: str, slug: str, fingerprint: str, rows: Dict[str, Dict], versions: Dict[str, Dict],
               recordings: Sequence[Dict], every_list: bool, records: Dict[str, Optional[Dict]],
-              previous: Dict[str, Optional[Dict]]) -> Dict:
+              previous: Dict[str, Optional[Dict]], cuts: Optional[Sequence[Dict]] = None) -> Dict:
     """What one switch will do. `records` are the local publish records to keep once it is live,
-    `previous` the ones they replace, which the way back puts back."""
+    `previous` the ones they replace, which the way back puts back. `cuts` are the recordings
+    lined up again with the new bars (#532): {choir, id, old, new}, each side its {prefix,
+    content, duration}; the others keep their cut and only follow the version."""
     return {"id": secrets.token_hex(8), "kind": kind, "slug": slug, "input": fingerprint,
             "at": time.time(), "every_list": every_list,
             "lists": {choir: {"old": rows[choir], "new": {k: v for k, v in versions[choir].items()
                                                           if k != "credits"}} for choir in rows},
-            "recordings": [cut(r) for r in recordings], "records": records, "previous": previous}
+            "recordings": [cut(r) for r in recordings], "records": records,
+            # a list switched with new cuts (add_verses --new-bars) says so, also with none to move
+            **({"cuts": list(cuts)} if cuts is not None else {}),
+            "previous": previous}
 
 
 def statements(op: Dict) -> List:
@@ -95,6 +100,14 @@ def statements(op: Dict) -> List:
     guard = GUARD.format(lists=EVERY_LIST if op["every_list"] else THESE_LISTS)
     out = [(guard, [slug, old, json.dumps(op["recordings"], ensure_ascii=False)])]
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    lists = {choir: change["new"]["prefix"] for choir, change in op["lists"].items()}
+    for c in op.get("cuts") or []:
+        # before the rows below, which move every recording still on the old version: this one is not
+        new = c["new"]
+        out.append(("UPDATE recordings SET song_prefix = ?, prefix = ?, content = ?, duration = ?, published_at = ? "
+                    "WHERE choir = ? AND slug = ? AND id = ? AND content = ?",
+                    [lists[c["choir"]], new["prefix"], new["content"], new["duration"], now,
+                     c["choir"], slug, c["id"], c["old"]["content"]]))
     for choir, change in op["lists"].items():
         new, was = change["new"], change["old"]["prefix"]
         out.append(("UPDATE songs SET prefix = ?, parts = ?, duration = ?, published_at = ? "

@@ -419,6 +419,64 @@ class EndToEnd(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(out, "timing.json")))
             self.assertFalse(os.path.exists(os.path.join(out, "check.wav")))
 
+    def test_a_published_cut_is_lined_up_again_as_it_is(self):
+        """--published-cut (#532): the site's audio.mp3 is read whole, not cut or encoded again, so the timing's
+        seconds and duration are that file's, and audio.mp3 is the same bytes."""
+        with tempfile.TemporaryDirectory() as d:
+            song = os.path.join(d, "song"); os.mkdir(song); score(song)
+            wav = os.path.join(d, "c.wav"); soundfile.write(wav, np.concatenate([silence(1), sung(2.0), silence(1)]), SR)
+            first, again = os.path.join(d, "first"), os.path.join(d, "again")
+            subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", wav, "--start", "0", "--end", "10",
+                            "--song", song, "--song-prefix", "x", "--out", first], capture_output=True, text=True, check=True)
+            published = os.path.join(d, "published.mp3"); shutil.copyfile(os.path.join(first, "audio.mp3"), published)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", published, "--published-cut",
+                                "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True, check=True)
+            with open(published, "rb") as f, open(os.path.join(again, "audio.mp3"), "rb") as g:
+                self.assertEqual(f.read(), g.read())
+            was, now = (json.load(open(os.path.join(x, "timing.json"))) for x in (first, again))
+            import librosa
+            self.assertAlmostEqual(now["duration"], len(librosa.load(published, sr=SR)[0]) / SR, places=3)
+            starts = lambda t: [p[0] for p in t["points"] if p[2] == 0.0]
+            self.assertTrue(starts(was) and len(starts(was)) == len(starts(now)), (starts(was), starts(now)))
+            self.assertTrue(all(abs(a - b) < 0.05 for a, b in zip(starts(was), starts(now))), (starts(was), starts(now)))
+            self.assertEqual(now["song_prefix"], "y")
+            self.assertTrue(os.path.exists(os.path.join(again, "check.wav")))
+            self.assertNotIn("ASK:", r.stdout)
+            for wrong in (["--start", "0"], []):
+                bad = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", published,
+                                      *(["--published-cut", *wrong] if wrong else []),
+                                      "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True)
+                self.assertNotEqual(bad.returncode, 0)
+            # the cut's own folder as --out would delete or overwrite the input: refused, the file kept
+            with open(published, "rb") as f:
+                kept = f.read()
+            link = os.path.join(d, "link.mp3"); os.symlink(os.path.join(again, "audio.mp3"), link)
+            for concert, mode in ((os.path.join(again, "audio.mp3"), ["--published-cut"]),
+                                  (link, ["--published-cut", "--no-audio"]),
+                                  (os.path.join(again, "audio.mp3"), ["--start", "0", "--end", "3", "--no-audio"])):
+                bad = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", concert, *mode,
+                                      "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn("--concert is a file align.py writes", bad.stderr)
+                with open(os.path.join(again, "audio.mp3"), "rb") as f:
+                    self.assertEqual(f.read(), kept)
+
+    def test_out_inside_this_repository_is_refused(self):
+        inside = os.path.join(os.path.dirname(os.path.dirname(HERE)), "align-out-test")
+        r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--published-cut",
+                            "--song", "x", "--song-prefix", "x", "--out", inside], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("inside this repository", r.stderr)
+        self.assertFalse(os.path.exists(inside))
+        with tempfile.TemporaryDirectory() as d:     # a file under a safe-looking --out that leads into it
+            os.symlink(os.path.join(HERE, "align.py"), os.path.join(d, "audio.mp3"))
+            os.makedirs(os.path.join(d, "deep"))
+            os.symlink(os.path.join(HERE, "tests"), os.path.join(d, "deep", "child"))   # any link under --out
+            r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--published-cut",
+                                "--song", "x", "--song-prefix", "x", "--out", d], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("inside this repository", r.stderr)
+
     def test_verses_must_be_one_or_more(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--start", "0",
                             "--end", "1", "--verses", "0", "--song", "x", "--song-prefix", "x", "--out",
@@ -813,7 +871,7 @@ class Keys(unittest.TestCase):
 
     def test_command_line(self):
         with mock.patch.object(sys, "argv", ["align.py", "--concert", "c", "--start", "0", "--end", "1",
-                                             "--song", "s", "--song-prefix", "p", "--out", "o",
+                                             "--song", "s", "--song-prefix", "p", "--out", os.path.join(tempfile.gettempdir(), "o"),
                                              "--keys=-3,-2,-1,0,1,2,3"]), \
                 mock.patch.object(os, "makedirs", side_effect=SystemExit("parsed")):
             with self.assertRaises(SystemExit) as stop:
@@ -855,7 +913,7 @@ class NoAudio(unittest.TestCase):
 
     def test_command_line(self):
         with mock.patch.object(sys, "argv", ["align.py", "--concert", "c", "--start", "0", "--end", "1",
-                                             "--song", "s", "--song-prefix", "p", "--out", "o", "--no-audio"]), \
+                                             "--song", "s", "--song-prefix", "p", "--out", os.path.join(tempfile.gettempdir(), "o"), "--no-audio"]), \
                 mock.patch.object(os, "makedirs", side_effect=SystemExit("parsed")):
             with self.assertRaises(SystemExit) as stop:
                 align.main()

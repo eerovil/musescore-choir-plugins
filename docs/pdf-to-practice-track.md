@@ -284,8 +284,17 @@ tempo, and then:
 - It takes the part names, shared staves, title, credits and voices from the site.
 - It stops, changing nothing, when bars, their lengths or tempo differ from the version on the site,
   or when a bar is played another number of times than it has lines of words.
-  A song that writes one verse's round out as bars of its own changes its bar count, so it is
-  refused: lining its recordings up again for that is a separate part (eeron-omat-taskit#440).
+  A song that writes one verse's round out as bars of its own changes its bar count: run it with
+  `--new-bars`. It then lines every recording up again against the new version
+  (`src/sing_song/reline.py`: find.py for the sung order, then `align.py --published-cut` on the
+  recording's own audio, kept byte for byte), under `lineups/` in the run's folder,
+  `~/.local/state/musescore-choir-plugins/sing/<slug>/verses/` (its owner's only; any link in it,
+  or the folder itself a link, stops the run). A doubtful find, a sung
+  order other than the score's, or an `ASK:` from align stops the run with a `check.wav` to
+  listen to; `--asked` goes on with exactly those line-ups. `--form CHOIR/ID=1-9,1-9` gives a
+  recording's sung bars by hand. A line-up that fails stops the run and `--asked` does not pass
+  it. The song switches only when every recording is lined up; `--back` puts the old cuts back,
+  and stops if a recording was lined up again since (#532).
 - Notes added or changed for a later verse (its own rhythm, in the same bars) stop it on an
   `ASK: <list>, the notes:` line, with each recording of that list: check that verse 1's notes are
   as they were and listen to the recordings with the new score, then run again with `--asked`.

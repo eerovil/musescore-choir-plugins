@@ -1,13 +1,14 @@
 """add_verses.py from the site's old version to the new one and back (#530). MuseScore and the
 singer are stood in for; the site is publish's own fake, with D1 as a real SQLite."""
 import json
+import shutil
 import os
 import unicodedata
 
 import pytest
 
 from src.score_export.tests.test_verses import TWICE, clock, music
-from src.sing_song import add_verses, main as sing_song
+from src.sing_song import add_verses, main as sing_song, reline
 from src.song_app import publish, state, switch
 from src.song_app.tests.test_publish import CONFIG
 from src.song_app.tests.test_switch import Site
@@ -29,7 +30,7 @@ class World:
     """One song, sung, on the jm list with one concert recording that sings two verses."""
 
     def __init__(self, tmp_path, monkeypatch):
-        self.site, self.out, self.sung = Site(), str(tmp_path / "out"), 0
+        self.site, self.sung = Site(), 0
         self.new = {"xml": music(words=2), "timing": TWICE}
         self.live("jm", OLD)
         self.recording("kevat", TWICE)
@@ -82,8 +83,12 @@ class World:
         for part, (_, credit) in zip(manifest["parts"], voices):
             part["voice"] = credit
 
+    @property
+    def out(self):
+        return add_verses.out_folder("laulu")
+
     def run(self, *args):
-        add_verses.main(["laulu", "--out", self.out, *args])
+        add_verses.main(["laulu", *args])
 
     def stops(self, *args):
         before = self.site.prefixes(), self.site.lined_up()
@@ -131,10 +136,11 @@ def test_a_second_run_of_the_same_score_has_nothing_to_do(world, capsys):
     ({"timing": clock(0, 1, 0, 1, 2, seconds=2.2)}, 2, "another tempo"),
     ({}, 3, "words on lines 1, 2, 3, but played 2 times"),
 ])
-def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, said):
+@pytest.mark.parametrize("flags", [(), ("--new-bars",)])
+def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, said, flags):
     world.new.update(new)
     world.cleaned.write_text(score(lines))
-    assert said in world.stops() and world.sung == 0
+    assert said in world.stops(*flags) and world.sung == 0
 
 
 def test_other_notes_in_the_same_bars_are_asked_about_with_each_recording(world, capsys):
@@ -343,3 +349,286 @@ def test_a_cleaned_score_saved_with_a_decomposed_name_is_found(world):
     path.write_text(json.dumps(data))
     world.run()
     assert world.site.prefixes()["jm"] != OLD
+
+
+# ---------------------------------------------------------------------------
+# --new-bars: a verse written out as bars of its own, every recording lined up again (#532)
+# ---------------------------------------------------------------------------
+OUT5 = clock(0, 1, 2, 3, 4)    # verse 2 written out: five bars played once each
+
+
+class Tools:
+    """find.py and align.py stood in for: they write what the real ones write, as told."""
+
+    def __init__(self, monkeypatch):
+        self.form, self.cost, self.asks, self.fail, self.calls = None, 0.2, [], None, []
+        monkeypatch.setattr(reline, "run_tool", self)
+
+    def __call__(self, args, log_path):
+        tool = os.path.basename(args[0])
+        self.calls.append(args)
+        if self.fail == tool:
+            raise reline.Failed(f"{tool} failed: boom")
+        value = lambda flag: args[args.index(flag) + 1]
+        if tool == "find.py":
+            out = value("--out")
+            os.makedirs(os.path.join(out, "songs", "01-song"))
+            with open(os.path.join(out, "places.json"), "w") as f:
+                json.dump([{"start": 0.5, "form": self.form or "1-5", "cost": self.cost}], f)
+            with open(os.path.join(out, "songs", "01-song", "bars.json"), "w") as f:
+                json.dump({"bars": []}, f)
+        else:
+            out = value("--out")
+            os.makedirs(out)
+            shutil.copyfile(value("--concert"), os.path.join(out, "audio.mp3"))
+            with open(os.path.join(out, "check.wav"), "wb") as f:
+                f.write(b"clicks")
+            with open(os.path.join(out, "timing.json"), "w") as f:
+                json.dump({**OUT5, "version": 1, "duration": 10.5, "song_prefix": value("--song-prefix"),
+                           "check": {"form": value("--form"), "said": list(self.asks)}}, f)
+
+
+def written_out(lines=1, bars=5):
+    one = "<Measure><voice><Chord><Lyrics><text>la</text></Lyrics></Chord></voice></Measure>"
+    return (f"<museScore><Score><Part><Staff id='1'/><trackName>T1</trackName></Part><Staff id='1'>"
+            f"{one * bars}</Staff></Score></museScore>")
+
+
+@pytest.fixture
+def bars(world, monkeypatch):
+    world.new = {"xml": music("CDCDE"), "timing": OUT5}
+    world.cleaned.write_text(written_out())
+    world.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"] = b"the concert"
+    world.tools = Tools(monkeypatch)
+    return world
+
+
+def test_other_bars_stop_the_run_unless_new_bars_lines_every_recording_up_again(bars):
+    assert "the score has 5 bars; the site's has 3" in str(bars.stops())
+    bars.run("--new-bars")
+    live = bars.site.prefixes()["jm"]
+    prefix, content, duration, song_prefix = bars.site.db.execute(
+        "SELECT prefix, content, duration, song_prefix FROM recordings WHERE id = 'kevat'").fetchone()
+    assert song_prefix == live and content != "aa" and duration == 10.5
+    assert prefix == f"recordings/jm/laulu/kevat/{content}/"
+    audio, timing = bars.site.objects[prefix + "audio.mp3"], bars.site.objects[prefix + "timing.json"]
+    assert audio == b"the concert" and json.loads(timing)["song_prefix"] == live
+    assert content == reline.content_of([audio, timing])
+    assert bars.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"] == b"the concert"   # nothing is deleted
+    align = next(a for a in bars.tools.calls if a[0].endswith("align.py"))
+    assert "--published-cut" in align and "--start" not in align and align[align.index("--form") + 1] == "1-5"
+
+
+def test_a_line_up_that_asks_is_listened_to_and_only_that_line_up_is_taken(bars, capsys):
+    bars.tools.asks = ["ASK: bar 4 got over three times its share"]
+    assert bars.stops("--new-bars") == add_verses.EXIT_ASK and bars.sung == 0
+    said = capsys.readouterr().out
+    assert "ASK: jm, kevat: bar 4 got over three times its share" in said
+    folder = said.split("Listen to ")[1].split(":")[0]
+    assert os.path.isfile(folder) and folder.startswith(bars.out)       # kept for the listen, outside the run's copy
+    calls = len(bars.tools.calls)
+    bars.run("--new-bars", "--asked")
+    assert len(bars.tools.calls) == calls                                # the line-up listened to, not a new one
+    assert bars.site.lined_up() == {"jm/kevat": bars.site.prefixes()["jm"]}
+
+
+def test_a_yes_is_to_one_line_up_and_not_to_another_form(bars):
+    bars.tools.asks = ["ASK: bar 4 got over three times its share"]
+    assert bars.stops("--new-bars") == add_verses.EXIT_ASK
+    assert bars.stops("--new-bars", "--asked", "--form", "jm/kevat=1-3,2-5") == add_verses.EXIT_ASK
+    assert bars.tools.calls[-1][bars.tools.calls[-1].index("--form") + 1] == "1-3,2-5"
+    assert not any(a[0].endswith("find.py") for a in bars.tools.calls[2:])   # a form given by hand is not heard
+
+
+@pytest.mark.parametrize("found, said", [
+    ({"cost": 0.5}, "find.py placed the song with cost 0.5"),
+    ({"form": "1-3,2-5"}, "the recording sings bars 1-3,2-5; the new score plays 1-5"),
+])
+def test_a_doubtful_or_other_sung_order_from_find_is_asked_about(bars, capsys, found, said):
+    vars(bars.tools).update(found)
+    assert bars.stops("--new-bars", "--asked") == add_verses.EXIT_ASK
+    assert said in capsys.readouterr().out
+
+
+def test_a_line_up_that_fails_stops_the_run_and_no_yes_passes_it(bars):
+    bars.tools.fail = "align.py"
+    assert "align.py failed: boom" in str(bars.stops("--new-bars"))
+    assert "align.py failed" in str(bars.stops("--new-bars", "--asked"))
+    bars.tools.fail = None
+    bars.run("--new-bars")                                               # tried again, not taken from the failed try
+    assert bars.site.lined_up() == {"jm/kevat": bars.site.prefixes()["jm"]}
+
+
+def test_a_dry_run_lines_up_and_changes_nothing(bars):
+    objects = dict(bars.site.objects)
+    bars.run("--new-bars", "--dry-run")
+    assert bars.site.objects == objects and bars.site.prefixes() == {"jm": OLD} and bars.sung == 0
+    assert any(a[0].endswith("align.py") for a in bars.tools.calls)
+
+
+def test_a_recording_added_while_singing_is_lined_up_too(bars):
+    def add():
+        if "syksy" not in str(bars.site.lined_up()):
+            bars.recording("syksy", TWICE, content="bb")
+            bars.site.objects["recordings/jm/laulu/syksy/bb/audio.mp3"] = b"another concert"
+    bars.site.before = add
+    bars.run("--new-bars")
+    live = bars.site.prefixes()["jm"]
+    assert bars.site.lined_up() == {"jm/kevat": live, "jm/syksy": live} and bars.sung == 1
+    contents = dict(bars.site.db.execute("SELECT id, content FROM recordings").fetchall())
+    assert "aa" not in contents.values() and contents["syksy"] != "bb"
+
+
+def test_back_from_new_bars_brings_each_recording_its_old_cut(bars):
+    bars.run("--new-bars")
+    bars.run("--back")
+    live = bars.site.prefixes()["jm"]
+    row = bars.site.db.execute("SELECT song_prefix, prefix, content, duration FROM recordings").fetchone()
+    assert row == (live, "recordings/jm/laulu/kevat/aa/", "aa", 9)
+
+
+def test_back_stops_on_a_recording_lined_up_with_the_new_bars_since(bars):
+    bars.run("--new-bars")
+    bars.recording("syksy", OUT5, content="bb", song_prefix=bars.site.prefixes()["jm"])
+    assert "cannot go back" in str(bars.stops("--back"))
+
+
+def test_new_bars_still_asks_about_other_notes_in_as_many_bars(world, monkeypatch, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    world.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"] = b"the concert"
+    world.tools = Tools(monkeypatch)
+    assert world.stops("--new-bars") == add_verses.EXIT_ASK and world.sung == 0
+    assert "ASK: jm, the notes: T1, bars 3: other notes" in capsys.readouterr().out
+
+
+def test_a_form_for_no_recording_of_the_song_stops(bars):
+    assert "--form names no recording of this song: jm/kevät" in str(bars.stops("--new-bars", "--form", "jm/kevät=1-5"))
+    assert bars.tools.calls == []
+
+
+def test_another_version_of_the_tools_lines_up_anew(bars, monkeypatch):
+    bars.run("--new-bars", "--dry-run")
+    calls = len(bars.tools.calls)
+    bars.run("--new-bars", "--dry-run")
+    assert len(bars.tools.calls) == calls
+    monkeypatch.setattr(reline, "tools", lambda: "another align.py")
+    bars.run("--new-bars", "--dry-run")
+    assert len(bars.tools.calls) > calls
+
+
+def test_back_stops_when_the_old_cut_is_gone(bars):
+    bars.run("--new-bars")
+    del bars.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"]
+    assert "has no audio.mp3 any more" in str(bars.stops("--back"))
+
+
+@pytest.mark.parametrize("form", [(), ("--form", "jm/kevat=1-5")])
+def test_line_ups_never_go_inside_this_public_repository(bars, form, monkeypatch):
+    state = os.path.join(reline.ROOT, "verses-state-test")
+    monkeypatch.setenv("SING_STATE_DIR", state)
+    try:
+        assert "inside this repository" in str(bars.stops("--new-bars", *form))
+        assert not os.path.exists(bars.out) and bars.tools.calls == []     # only the song's run lock was taken
+    finally:
+        shutil.rmtree(state, ignore_errors=True)
+    linked = os.path.join(os.path.dirname(bars.cleaned), "link")
+    os.symlink(reline.ROOT, linked)                  # a link into it counts as inside
+    with pytest.raises(reline.Failed):
+        reline.line_up(None, {}, "", "", os.path.join(linked, "x"))
+
+
+def test_a_link_under_out_into_a_copy_is_refused_before_anything_is_written(bars):
+    os.makedirs(bars.out)
+    os.symlink(reline.ROOT, os.path.join(bars.out, "lineups"))
+    assert "is a link" in str(bars.stops("--new-bars"))
+    assert bars.tools.calls == [] and not os.path.exists(os.path.join(reline.ROOT, "jm"))
+
+
+def test_a_folder_link_whose_own_child_leads_into_a_copy_is_refused(bars, tmp_path):
+    """Round 4 of #532: work/ links to an outside folder whose pronunciation file links into a copy."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "01-one").symlink_to(reline.ROOT)
+    os.makedirs(bars.out)
+    os.symlink(outside, os.path.join(bars.out, "work"))
+    before = sorted(os.listdir(reline.ROOT))
+    for args in (("--new-bars",), ()):
+        assert "is a link" in str(bars.stops(*args))
+    assert bars.tools.calls == [] and sorted(os.listdir(reline.ROOT)) == before
+
+
+@pytest.mark.parametrize("child", ["asked.json", "parts"])
+def test_a_link_already_in_out_into_a_copy_stops_the_run_before_anything(bars, child):
+    os.makedirs(bars.out)
+    target = os.path.join(reline.ROOT, "verses-" + child)
+    os.symlink(target, os.path.join(bars.out, child))
+    assert "is a link" in str(bars.stops("--new-bars"))
+    assert "is a link" in str(bars.stops())                            # without --new-bars too
+    assert bars.tools.calls == [] and not os.path.exists(target)
+
+
+@pytest.mark.parametrize("where", ["asked.json", "work", "root"])
+def test_a_link_to_an_outside_file_in_the_runs_folder_stops_it_untouched(bars, tmp_path, where):
+    """Review round 5: asked.json or the pronunciation file through a link, or verses/ itself a link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine")
+    os.chmod(outside, 0o755)
+    if where == "root":
+        os.makedirs(os.path.dirname(bars.out), exist_ok=True)
+        os.symlink(outside, bars.out)
+    elif where == "work":
+        os.makedirs(os.path.join(bars.out, "work"))
+        os.symlink(outside / "keep.txt", os.path.join(bars.out, "work", "places.txt"))
+    else:
+        os.makedirs(bars.out)
+        os.symlink(outside / "asked.json", os.path.join(bars.out, "asked.json"))   # not there yet
+    for args in (("--new-bars",), ()):
+        assert "is a link" in str(bars.stops(*args))
+    assert sorted(os.listdir(outside)) == ["keep.txt"] and (outside / "keep.txt").read_text() == "mine"
+    assert oct(os.stat(outside).st_mode & 0o777) == oct(0o755) and bars.tools.calls == []
+
+
+def test_the_runs_folder_is_its_owners_only(bars):
+    import stat
+    bars.run("--new-bars", "--dry-run")
+    for folder in (bars.out, os.path.join(bars.out, "lineups")):
+        assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+
+
+def test_back_after_new_bars_with_no_recordings_stops_on_one_published_since(bars):
+    bars.site.db.execute("DELETE FROM recordings")
+    bars.site.db.commit()
+    bars.run("--new-bars")
+    bars.recording("syksy", OUT5, content="bb", song_prefix=bars.site.prefixes()["jm"])
+    assert "cannot go back" in str(bars.stops("--back"))
+    assert "cannot go back" in str(bars.stops("--back", "--asked"))
+
+
+def test_a_kept_line_up_whose_audio_changed_is_made_again_and_never_uploaded(bars):
+    bars.tools.asks = ["ASK: bar 4 got over three times its share"]
+    assert bars.stops("--new-bars") == add_verses.EXIT_ASK
+    done, = [os.path.join(d, "done.json") for d, _, files in os.walk(bars.out) if "done.json" in files]
+    kept = json.load(open(done))
+    cut = os.path.join(kept["folder"], "cut", "audio.mp3")
+    with open(cut, "wb") as f:
+        f.write(b"cut short")
+    with pytest.raises(reline.Failed, match="audio.mp3 is not the one lined up"):
+        reline.upload(None, {"choir": "jm", "id": "kevat"}, kept, "songs/x/", "laulu")
+    calls = len(bars.tools.calls)
+    bars.tools.asks = []
+    bars.run("--new-bars", "--asked")
+    assert len(bars.tools.calls) > calls                              # lined up again, not reused
+    prefix, = bars.site.db.execute("SELECT prefix FROM recordings WHERE id = 'kevat'").fetchone()
+    assert bars.site.objects[prefix + "audio.mp3"] == b"the concert"
+
+
+def test_form_needs_new_bars_and_its_shape(world):
+    for args in (["--form", "jm/kevat=1-5"], ["--new-bars", "--form", "kevat=1-5"]):
+        with pytest.raises(SystemExit):
+            world.run(*args)
+
+
+def test_the_scores_own_order_is_named_as_find_names_a_sung_one():
+    assert reline.straight(clock(0, 1, 2)["points"]) == "1-3"
+    assert reline.straight(TWICE["points"]) == "1-5"    # with its own repeats: bars in play order

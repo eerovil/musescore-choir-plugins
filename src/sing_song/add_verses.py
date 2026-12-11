@@ -21,8 +21,13 @@ play them all (docs/pdf-to-practice-track.md). One run then:
 5. Sings (a song without sung parts on the site stays piano only), uploads, and points every
    list and its recordings at the new version in one step (song_app/switch.py).
 
+With --new-bars a song whose verse is written out as bars of its own is let through step 3: each
+recording is lined up again against the new version (reline.py) and asked about where that is
+unsure; the switch moves each recording to its new cut with the lists (#532).
+
 A run that stops before the last step has changed nothing; run it again with --resume to keep
-what it sang.
+what it sang. Its files go in one folder of the song's own, its owner's only (out_folder), with no
+link of any kind in it, so nothing is written through a link to another file (#532).
 """
 import argparse
 import hashlib
@@ -36,8 +41,10 @@ import time
 import unicodedata
 
 from src.score_export import compare, verses
+from src.recordings import private
 from src.sing_song import language_check, main as sing_song, progress
 from src.sing_song import places as song_places
+from src.sing_song import reline
 from src.sing_song.main import log
 from src.song_app import publish, state, switch
 
@@ -250,10 +257,12 @@ def keep_records(op, choirs):
         song.save()
 
 
-def switch_over(a, run_record, client, kind, key, rows, recordings, upload, record, check):
+def switch_over(a, run_record, client, kind, key, rows, recordings, upload, record, check, cuts=None):
     """Upload a version for each list and point everything at them. `upload(choir)` gives a
     version, `record(choir, version)` the local record of it, and `check(recordings)` stops on
-    the ones a person has to look at: asked again when a recording changed meanwhile."""
+    the ones a person has to look at: asked again when a recording changed meanwhile.
+    `cuts(versions, recordings)`, when given, puts up each recording's new cut and gives them as
+    switch.operation takes them."""
     folder = os.path.join(progress.state_dir(a.slug), "switches")
     previous = publish.records((state.load(a.slug).data.get("publish")))
     for attempt in range(1, TRIES + 1):
@@ -263,7 +272,8 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
             versions[choir] = upload(choir)
         op = switch.operation(kind, a.slug, key, rows, versions, recordings, not a.only,
                               {c: record(c, v) for c, v in versions.items()},
-                              {c: previous.get(c) for c in rows})
+                              {c: previous.get(c) for c in rows},
+                              cuts(versions, recordings) if cuts else None)
         switch.attach(client, op)
         for choir, version in versions.items():
             switch.version_files(client, version["prefix"])
@@ -290,8 +300,8 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
 
 def add(a, run_record, client, out):
     """The new verses: steps 2 to 5 above. What they are made from is copied into a folder this
-    run makes for itself, outside --out, and takes away when it ends however it ends: nothing under
-    --out is taken for the run's own by its name (#530)."""
+    run makes for itself, outside out_folder, and takes away when it ends however it ends: nothing in
+    out_folder is taken for the run's own by its name (#530)."""
     with tempfile.TemporaryDirectory(prefix=f"verses-{a.slug}-", ignore_cleanup_errors=True) as folder:
         made_from(a, run_record, client, out, folder)
 
@@ -320,6 +330,11 @@ def made_from(a, run_record, client, out, folder):
     for choir, row in rows.items():
         live[choir] = on_site(client, row)
         stops, other, notes = compare.differences(live[choir], new)
+        if a.new_bars and stops and stops[0].startswith(compare.OTHER_BARS):
+            # another bar count is what --new-bars is for: every recording is lined up with it again.
+            # compare says nothing else then; any other stop, and other notes in as many bars, still count
+            notes = stops + notes
+            stops = []
         wrong += [f"{choir}: {line}" for line in stops]
         if other:
             changed[choir] = other
@@ -336,10 +351,14 @@ def made_from(a, run_record, client, out, folder):
     for line in verses.sung_every_time(words, verses.rounds(new["timing"])):
         log(f"look: {line}")
 
+    relined = {}   # each recording's line-up with the new bars, by its cut
+
     def check(found):
         asked = [{"choir": choir, "name": "the notes", "doubts": lines,
                   "question": "Are these a later verse's notes, with verse 1's as they were? "
                               "The bars and the tempo are the same."} for choir, lines in changed.items()]
+        if a.new_bars:
+            return line_up(a, client, out, key, approval, found, relined, asked)
         doubted = questions(client, found, new["timing"], verses.verse_bars(words))
         for r in found:
             if r["choir"] in changed and not any(switch.cut(q) == switch.cut(r) for q in doubted):
@@ -380,7 +399,49 @@ def made_from(a, run_record, client, out, folder):
                "files": v["files"], "parts": [p["name"] for p in v["parts"]], "duration": v["duration"],
                "credits": v["credits"], "sung": is_sung, "published_against": against}
         return {**out, "singer_version": run_record.record["version"], "language": lang} if is_sung else out
-    switch_over(a, run_record, client, "verses", key, rows, recordings, upload, record, check)
+    def cuts(versions, found):
+        moved = []
+        for r in found:
+            new_cut = reline.upload(client, r, relined[json.dumps(switch.cut(r))], versions[r["choir"]]["prefix"], a.slug)
+            moved.append({"choir": r["choir"], "id": r["id"], "new": new_cut,
+                          "old": {k: r[k] for k in ("prefix", "content", "duration")}})
+        return moved
+    switch_over(a, run_record, client, "verses", key, rows, recordings, upload, record, check,
+                cuts if a.new_bars else None)
+
+
+def line_up(a, client, out, key, approval, found, relined, asked=()):
+    """--new-bars: line each recording up with the new bundle in `out`, keeping each line-up in
+    `relined` by its cut. One that failed stops the run, and no --asked goes past it; one whose
+    line-up asks is asked about, bound to that very line-up (its key and its timing's hash)."""
+    asked, failed = list(asked), []
+    unknown = set(a.form) - {f"{r['choir']}/{r['id']}" for r in found}
+    if unknown:
+        sys.exit("--form names no recording of this song: " + ", ".join(sorted(unknown))
+                 + ". Nothing was changed.")
+    for r in found:
+        done = relined.get(json.dumps(switch.cut(r)))
+        if done is None:
+            try:
+                done = reline.line_up(client, r, out, key, out, a.form.get(f"{r['choir']}/{r['id']}"))
+            except reline.Failed as e:
+                failed.append(f"{r['choir']}, {r['name']}: {e}")
+                continue
+            relined[json.dumps(switch.cut(r))] = done
+        log(f"{r['choir']}, {r['name']}: lined up with the new score, sung as {done['form']}; "
+            f"listen: {os.path.join(done['folder'], 'cut', 'check.wav')}")
+        if done["asks"]:
+            asked.append({**switch.cut(r), "name": r["name"],
+                          "doubts": [line[len("ASK:"):].strip() for line in done["asks"]],
+                          "question": f"Listen to {os.path.join(done['folder'], 'cut', 'check.wav')}: "
+                                      "the clicks on the right should fall on the bar lines.",
+                          "line-up": done["key"], "timing": done["timing"]})
+    if failed:
+        for q in asked:
+            log(f"ASK: {q['choir']}, {q['name']}: " + "; ".join(q["doubts"]))
+        sys.exit("a recording could not be lined up with the new score, so nothing was changed:\n  "
+                 + "\n  ".join(failed))
+    ask(a, out, approval, asked)
 
 
 def back(a, run_record, client, out):
@@ -398,9 +459,28 @@ def back(a, run_record, client, out):
     key = ("back to " + ", ".join(row["prefix"] for row in earlier.values())
            + " from " + ", ".join(row["prefix"] for row in rows.values()))
 
+    # a list switched with --new-bars: each recording goes back to the cut it had
+    cut_back = {(c["choir"], c["id"]): c for choir, op in made.items() for c in op.get("cuts") or []
+                if c["choir"] == choir}
+    relined = {choir for choir, op in made.items() if "cuts" in op}   # switched with --new-bars, recordings or not
+
     def check(found):
+        for c in cut_back.values():
+            # the old cut must still be there to go back to
+            have = {o["key"][len(c["old"]["prefix"]):] for o in client.list(c["old"]["prefix"])}
+            gone = [name for name in reline.FILES if name not in have]
+            if gone:
+                sys.exit(f"{c['choir']}/{c['id']}: {c['old']['prefix']} has no {', '.join(gone)} any more, "
+                         "so it cannot go back; nothing was changed")
+        later = [r for r in found if r["choir"] in relined
+                 and (cut_back.get((r["choir"], r["id"])) or {}).get("new", {}).get("content") != r["content"]]
+        if later:
+            sys.exit("lined up with the new bars since the switch, so it cannot go back with them; nothing was "
+                     "changed: " + ", ".join(f"{r['choir']}, {r['name']}" for r in later))
         asked = []
         for choir, row in earlier.items():
+            if choir in relined:
+                continue
             # what came along from the earlier version goes back to it as it is
             later = [r for r in found if r["choir"] == choir and switch.cut(r) not in made[choir]["recordings"]]
             if later:
@@ -428,14 +508,22 @@ def back(a, run_record, client, out):
         was = made[choir]["previous"].get(choir)
         return was and {**was, "version": v["version"], "prefix": v["prefix"], "files": v["files"], "at": time.time()}
     switch_over(a, run_record, client, "back", key, rows, recordings,
-                lambda choir: switch.copy_version(client, choir, a.slug, earlier[choir], log), record, check)
+                lambda choir: switch.copy_version(client, choir, a.slug, earlier[choir], log), record, check,
+                (lambda versions, found: [{"choir": r["choir"], "id": r["id"],
+                                           "old": cut_back[(r["choir"], r["id"])]["new"],
+                                           "new": cut_back[(r["choir"], r["id"])]["old"]}
+                                          for r in found if r["choir"] in relined]) if relined else None)
+
+
+def out_folder(slug):
+    """Where a run's files go: the bundle, its asked.json and the line-ups kept for listening."""
+    return os.path.abspath(os.path.join(progress.state_dir(slug), "verses"))
 
 
 def run(a, run_record):
     if a.remote_only and not (os.environ.get("REMOTE_RUNNER") or "").strip():
         sys.exit("--remote-only needs REMOTE_RUNNER in .env")
-    out = os.path.abspath(a.out or f"/var/tmp/verses-{a.slug}")
-    os.makedirs(out, exist_ok=True)
+    out = private.private_folder(out_folder(a.slug))    # outside every copy of this public repository
     client = sing_song.site_client()
     if not a.dry_run:
         switch.settle(client, os.path.join(progress.state_dir(a.slug), "switches"), a.slug, keep_records, log)
@@ -454,14 +542,25 @@ def main(argv=None):
                     help="put back the version this command replaced, with its recordings")
     ap.add_argument("--only", metavar="CHOIR", action="append", default=[],
                     help="only this list (repeatable); without it every list the song is on")
+    ap.add_argument("--new-bars", action="store_true",
+                    help="the new score may have other bars (a verse written out as bars of its own): every "
+                         "recording is lined up with it again, and the song switches only when each one passes")
+    ap.add_argument("--form", metavar="CHOIR/ID=FORM", action="append", default=[],
+                    help="with --new-bars: the bars this recording sings, in order (align.py's --form), instead "
+                         "of the order find.py hears (repeatable)")
     ap.add_argument("--asked", action="store_true",
                     help="go on with the recordings an earlier run showed on its ASK: lines")
-    ap.add_argument("--out", help="where the result goes (default /var/tmp/verses-<slug>)")
     ap.add_argument("--resume", action="store_true", help="keep the lines an earlier run already sang")
     for flag in ("--cpu", "--remote-only", "--fold-divisi", "--allow-silent"):
         ap.add_argument(flag, action="store_true", help="as in sing_song.py")
     ap.add_argument("--lang-from", action="append", metavar="LANG:WORD[,WORD...]", help="as in sing_song.py")
     a = ap.parse_args(argv)
+    forms = [f.partition("=") for f in a.form]
+    if any(not sep or "/" not in name or not form for name, sep, form in forms):
+        ap.error("--form is CHOIR/ID=FORM, as jm/kevatkonsertti-2026=1-33,20-35")
+    if forms and not a.new_bars:
+        ap.error("--form is for --new-bars")
+    a.form = {name: form for name, _, form in forms}
     sing_song.check_slug(a.slug)
     song_dir = state.song_dir(a.slug)
     if not os.path.isdir(song_dir):
