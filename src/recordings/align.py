@@ -42,6 +42,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -968,8 +969,12 @@ def onto_bars(times: list[float], score: list[float], marks: list[tuple[int, flo
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--concert", required=True, help="the whole concert's audio (any file ffmpeg reads)")
-    ap.add_argument("--start", type=float, required=True, help="where the song starts, seconds into the concert")
-    ap.add_argument("--end", type=float, required=True, help="where it ends")
+    ap.add_argument("--start", type=float, help="where the song starts, seconds into the concert")
+    ap.add_argument("--end", type=float, help="where it ends")
+    ap.add_argument("--published-cut", action="store_true",
+                    help="--concert is a cut already on the site (its audio.mp3), lined up again as it is: no --start or "
+                         "--end, no new cut, encode or loudness pass, and audio.mp3 is a byte copy of it, so the timing is "
+                         "for the very file the site serves (#532)")
     ap.add_argument("--verses", type=int, default=1, help="how many times the printed music is sung")
     ap.add_argument("--song", required=True, help="folder with the live version's score.mid and timing.json")
     ap.add_argument("--song-prefix", required=True,
@@ -1006,6 +1011,11 @@ def main() -> None:
         """Print it, and keep it for the check record in timing.json."""
         print(*words)
         said.append(" ".join(map(str, words)))
+    if a.published_cut:
+        if a.start is not None or a.end is not None:
+            ap.error("--published-cut is the whole file: no --start or --end")
+    elif a.start is None or a.end is None:
+        ap.error("--start and --end are needed, unless --published-cut")
     if a.verses < 1:
         ap.error("--verses must be 1 or more")
     if a.form is not None and a.verses != 1:
@@ -1020,11 +1030,19 @@ def main() -> None:
             os.remove(os.path.join(a.out, name))
         except FileNotFoundError:
             pass
-    length = a.end - a.start
-    # The samples are read back from the MP3, also with --no-audio: a straight decode of the concert
-    # gives other samples, so another line-up (eeron-omat-taskit#409).
-    with tempfile.TemporaryDirectory(prefix="align-audio.") if a.no_audio else contextlib.nullcontext(a.out) as folder:
-        y = read_cut(a.concert, a.start, length, os.path.join(folder, "audio.mp3"))
+    if a.published_cut:
+        # The site's file decoded as it is, as read_cut reads back its own MP3: its seconds are the served file's.
+        y = librosa.load(a.concert, sr=SR)[0]
+        a.start, a.end = 0.0, len(y) / SR
+        length = a.end
+        if not a.no_audio:
+            shutil.copyfile(a.concert, os.path.join(a.out, "audio.mp3"))
+    else:
+        length = a.end - a.start
+        # The samples are read back from the MP3, also with --no-audio: a straight decode of the concert
+        # gives other samples, so another line-up (eeron-omat-taskit#409).
+        with tempfile.TemporaryDirectory(prefix="align-audio.") if a.no_audio else contextlib.nullcontext(a.out) as folder:
+            y = read_cut(a.concert, a.start, length, os.path.join(folder, "audio.mp3"))
     duration = len(y) / SR
 
     cut = cut_features(y)
@@ -1062,7 +1080,8 @@ def main() -> None:
         # inside the song, with a verse or refrain more past it, and the score then goes wrong at
         # the end (Eero #344). Or the next song starts at once. Only a person who
         # knows the song can tell which.
-        before, after = pauses_around(a.concert, a.start, a.end)
+        # A published cut has nothing outside it to listen to: its edges were asked about when it was cut.
+        before, after = (None, None) if a.published_cut else pauses_around(a.concert, a.start, a.end)
         if calm[:edge].all() and before is not None and before < PAUSE_MIN:
             say(f"ASK: only a {before:.1f} s pause between singing before the cut and its first singing: the "
                   "song may start earlier, or the one before ends right there. Ask Eero before publishing.")
@@ -1235,7 +1254,7 @@ def main() -> None:
                      "sung": [round(sung_from, 2), round(sung_to, 2)], "verses": a.verses, "form": a.form,
                      "bar_lengths": [round(float(x), 2) for x in lengths], "said": said,
                      **({"given_bars": True} if a.bars else {})}}
-    if not a.no_audio:
+    if not a.no_audio and not a.published_cut:
         even_loudness(a.concert, a.start, length, os.path.join(a.out, "audio.mp3"))
     with open(os.path.join(a.out, "timing.json"), "w") as f:
         json.dump(out, f)

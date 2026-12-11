@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: `add_verses.py <slug> --new-bars` publishes a song whose verse is written out as bars of its own:
+  it lines every concert recording up again against the new score, asks you to listen where it is unsure, and
+  switches the song only when every recording is lined up. `align.py --published-cut` lines up a published cut as it is. (#532)
 - **Publish**: `add_verses.py <slug>` gives a song on the site its missing verses: it checks that the bars
   and tempo are as on the site (other notes for a later verse are asked about first), sings the song again and moves it, on every list, with its concert
   recordings. `--dry-run` shows what would change and `--back` undoes it. Publish now warns when a

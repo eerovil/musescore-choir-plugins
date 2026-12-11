@@ -419,6 +419,34 @@ class EndToEnd(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(out, "timing.json")))
             self.assertFalse(os.path.exists(os.path.join(out, "check.wav")))
 
+    def test_a_published_cut_is_lined_up_again_as_it_is(self):
+        """--published-cut (#532): the site's audio.mp3 is read whole, not cut or encoded again, so the timing's
+        seconds and duration are that file's, and audio.mp3 is the same bytes."""
+        with tempfile.TemporaryDirectory() as d:
+            song = os.path.join(d, "song"); os.mkdir(song); score(song)
+            wav = os.path.join(d, "c.wav"); soundfile.write(wav, np.concatenate([silence(1), sung(2.0), silence(1)]), SR)
+            first, again = os.path.join(d, "first"), os.path.join(d, "again")
+            subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", wav, "--start", "0", "--end", "10",
+                            "--song", song, "--song-prefix", "x", "--out", first], capture_output=True, text=True, check=True)
+            published = os.path.join(d, "published.mp3"); shutil.copyfile(os.path.join(first, "audio.mp3"), published)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", published, "--published-cut",
+                                "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True, check=True)
+            with open(published, "rb") as f, open(os.path.join(again, "audio.mp3"), "rb") as g:
+                self.assertEqual(f.read(), g.read())
+            was, now = (json.load(open(os.path.join(x, "timing.json"))) for x in (first, again))
+            import librosa
+            self.assertAlmostEqual(now["duration"], len(librosa.load(published, sr=SR)[0]) / SR, places=3)
+            starts = lambda t: [p[0] for p in t["points"] if p[2] == 0.0]
+            self.assertTrue(all(abs(a - b) < 0.05 for a, b in zip(starts(was), starts(now))), (starts(was), starts(now)))
+            self.assertEqual(now["song_prefix"], "y")
+            self.assertTrue(os.path.exists(os.path.join(again, "check.wav")))
+            self.assertNotIn("ASK:", r.stdout)
+            for wrong in (["--start", "0"], []):
+                bad = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", published,
+                                      *(["--published-cut", *wrong] if wrong else []),
+                                      "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True)
+                self.assertNotEqual(bad.returncode, 0)
+
     def test_verses_must_be_one_or_more(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--start", "0",
                             "--end", "1", "--verses", "0", "--song", "x", "--song-prefix", "x", "--out",

@@ -16,6 +16,10 @@ $PY src/recordings/align.py \
   --song-prefix songs/<choir>/<slug>/<version>/ --out <folder>
 ```
 
+A cut already on the site is lined up again as it is with `--published-cut` and no `--start`/`--end`:
+`--concert` is its `audio.mp3`, which is copied byte for byte (no new cut, no loudness change), so
+its content stays the audio the listeners have. `add_verses.py --new-bars` uses this (#532).
+
 `--start` and `--end` are seconds into the concert: put them in the pauses around the song, not on its first and last notes (it warns when a cut starts or ends on singing). In a concert the pause before a song often holds the pitch being given (a hummed note or a pitch pipe): start the cut about 1 s before the first loudly sung note, not on the pitch-giving, or the first bars line up wrong. Check the first bars' lengths in `check` look normal. Kept in the cut, 10-22 s of pitch-giving also makes the listener wait, and an `ASK:` that an early bar "took over three times their share (at least 3 s)" usually means the score started on it (eerovil/eeron-omat-taskit#380). To find where the choir comes in, read the loudness of the first 30 s: it is a jump to near full level. align.py counts the pitch as singing: if it ends less than 1 s before the first note, start the cut before the pitch and give `--sung-from` at the first note instead, and an `ASK:` about a short pause before the cut can be the pitch, not the song before (ask Eero all the same). An `ASK:` line about the cut's edge means the pause the cut starts or ends in is shorter than 1.5 s (from the last singing on one side to the first on the other): it may be a breath inside the song, with more of it past the cut, or the next song starts at once. Do not publish it: ask Eero which it is; `--verses` is how many times the printed
 music is sung. It also needs `ffmpeg`. Its tests use made-up audio only:
 `$PY -m pytest src/recordings/tests/test_align.py` (`$PY` is the environment of docs/recording-to-score.md, with pytest). Quiet at either end is fine: the score starts where the
