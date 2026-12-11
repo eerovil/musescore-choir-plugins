@@ -3,7 +3,8 @@ FPS times a second, plus the loudness and the plain chroma the simple method use
 
 The network is Spotify's basic-pitch (Copyright 2022 Spotify AB, Apache License 2.0; NOTICE.md), with
 the weight names of its PyTorch port, basic-pitch-torch, so that the port's weight file loads here too.
-choir.pth is the same network trained further on a male choir's concerts: about 17,000 weights."""
+choir.pth is the same network trained further on a male choir's concerts: about 17,000 weights. choir-bars.pth is trained
+on the same choir in another way, with the sound moved to the printed pitch: fine.py places the bars with it."""
 import subprocess
 import numpy as np
 
@@ -20,14 +21,14 @@ def audio(path):
     return np.frombuffer(raw, np.float32)
 
 
-def pool(x, k=POOL):
+def pool(x, k=POOL, how=np.mean):
     n = len(x) // k * k
-    return x[:n].reshape(-1, k, *x.shape[1:]).mean(1)
+    return how(x[:n].reshape(-1, k, *x.shape[1:]), 1)
 
 
 def network(weights=None, device="cpu"):
     """The note network: forward(samples, shift) gives (notes, note starts), each [batch, frame, 88].
-    shift moves the heard pitch, in thirds of a semitone (training only)."""
+    shift moves the heard pitch, in thirds of a semitone: one number, or one for each of the batch."""
     import torch
     from torch import nn
     from torch.nn import functional as F
@@ -58,9 +59,9 @@ def network(weights=None, device="cpu"):
 
         def forward(self, x, shift=0):
             z = self.picture(x)
-            if shift:
-                z = torch.roll(z, shift, 2)
-                (z[:, :, :shift] if shift > 0 else z[:, :, shift:]).fill_(0)
+            if np.any(shift):
+                i = torch.arange(BINS, device=z.device) - torch.as_tensor(shift, device=z.device).reshape(-1, 1)
+                z = z.gather(2, i.clamp(0, BINS - 1)[:, None].expand(len(z), *z.shape[1:])) * ((i >= 0) & (i < BINS))[:, None]
             z = self.bn_layer(z.unsqueeze(1)).squeeze(1)
             z = torch.stack([F.pad(z[:, :, u:], (0, u)) if u >= 0 else F.pad(z[:, :, :u], (-u, 0)) for u in up], 1)[..., :264]
             n = self.conv_note(F.pad(self.conv_contour(z), (2, 2, 3, 3)))
@@ -72,20 +73,24 @@ def network(weights=None, device="cpu"):
     return net.to(device).eval()
 
 
-def notes(weights, y, batch=8):
-    """[frame, 88]: how strongly each note sounds. On the graphics card when it has room, else the processor."""
+def notes(weights, y, batch=8, k=POOL, pitch=None, starts=False):
+    """[frame, 88]: how strongly each note sounds, k of the network's own frames to one; with starts, a pair with how strongly
+    each note starts. pitch: (seconds, semitones from the print) moves the sound to the print before it is read.
+    On the graphics card when it has room, else the processor."""
     import torch
 
     def run(device):
         net = network(weights, device)
-        over = 30; step = (FRAMES - over) * HOP; out = []
+        over = 30; step = (FRAMES - over) * HOP; out = [], []; shift = 0
         z = np.concatenate([np.zeros(over // 2 * HOP, np.float32), y, np.zeros(WINDOW, np.float32)])
         at = range(0, len(z) - WINDOW, step)
         with torch.no_grad():
             for i in range(0, len(at), batch):
                 x = torch.from_numpy(np.stack([z[s:s + WINDOW] for s in at[i:i + batch]])).to(device)
-                out.append(net(x)[0][:, over // 2:over // 2 + step // HOP].reshape(-1, 88).cpu().numpy())
-        return pool(np.concatenate(out))
+                if pitch: shift = -np.round(3 * np.interp((np.array(at[i:i + batch]) + WINDOW / 2) / SR - over // 2 * HOP / SR, *pitch)).astype(int)
+                for x, o in zip(net(x, shift), out): o.append(x[:, over // 2:over // 2 + step // HOP].reshape(-1, 88).cpu().numpy())
+        on = pool(np.concatenate(out[0]), k)
+        return (on, pool(np.concatenate(out[1]), k, np.max)) if starts else on
     if torch.cuda.is_available():
         try: return run("cuda")
         except torch.OutOfMemoryError: torch.cuda.empty_cache()

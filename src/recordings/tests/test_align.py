@@ -943,3 +943,150 @@ class Table(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GivenBars(unittest.TestCase):
+    """--bars: the bar lines of another ear (eeron-omat-taskit#435)."""
+    IDS = [0, 1, 2, 3]
+
+    def given(self, bars, form=None, verses=1, end=10.0, start=0.0):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"form": form, "verses": verses, "bars": bars, "end": end}, f)
+            f.flush()
+            return align.given_bars(f.name, None, 1, self.IDS, start, 12.0)
+
+    def test_times_are_counted_from_the_cut(self):
+        self.assertEqual(self.given([[0, 101.0, [[0.5, 102.5]]], [1, None], [2, 105.0, []], [3, 107.0]], end=109.0, start=100.0),
+                         ([1.0, None, 5.0, 7.0], [[[0.5, 2.5]], [], [], []], 9.0))
+        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[2], 12.0)  # never past the cut
+        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0, [[0.5, 11.0], [0.7, 12.5]]]], end=14.0)[1:], ([[], [], [], [[0.5, 11.0]]], 12.0))
+
+    def test_a_bar_line_outside_the_cut_is_not_given(self):
+        """Nor the chords of its bar: the same list serves a cut that starts or ends elsewhere."""
+        bars = [[0, 99.0, [[0.5, 100.5]]], [1, 102.0], [2, 104.0, [[0.5, 105.0]]], [3, 112.0, [[0.5, 113.0]]]]
+        self.assertEqual(self.given(bars, end=115.0, start=100.0), ([None, 2.0, 4.0, None], [[], [], [[0.5, 5.0]], []], 12.0))
+        self.assertEqual(self.given(bars, end=115.0, start=98.0)[0], [1.0, 4.0, 6.0, None])
+
+    def test_times_for_another_run_or_out_of_order_are_refused(self):
+        good = [[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]]
+        for why, bars, more in (
+                ("they are for", good, {"form": "1-4"}), ("they are for", good, {"verses": 2}),
+                ("they are for", good[:3], {}), ("they are for", [good[0], [2, 3.0], [1, 5.0], good[3]], {}),  # as long, another order
+                ("bar 2 .* does not come after", [good[0], [1, 1.0], *good[2:]], {}),
+                ("bar 3 .* does not come after", [good[0], [1, None], [2, 0.5], good[3]], {}),
+                ("bar 2 .* does not come after", [[0, 1.0, [[0.5, 3.2]]], *good[1:]], {}),  # a chord past the next bar line
+                ("bar 1: its inner times", [[0, 1.0, [[0.5, 2.0], [0.4, 2.5]]], *good[1:]], {}),
+                ("bar 1: its inner times", [[0, 1.0, [[1.0, 2.0]]], *good[1:]], {}),
+                ("no bar line of theirs is inside the cut", [[0, -3.0], [1, None], [2, 12.0], [3, 14.0]], {"end": 16.0}),
+                ("the end .* after the last given time", good, {"end": 7.0}),
+                ("the end .* after the last given time", [*good[:3], [3, 7.0, [[0.5, 9.0]]]], {"end": 9.0})):
+            with self.subTest(why=why, bars=bars, more=more), self.assertRaisesRegex(align.Unfit, why):
+                self.given(bars, **more)
+
+    def onto(self, lines, inner=None, end=8.0, times=range(8)):
+        """Four bars of two beats, 2 s each, with the line-up's own times."""
+        return align.onto_bars(list(times), [float(x) for x in range(9)], [(k, b) for k in self.IDS for b in (0.0, 1.0)], [0, 2, 4, 6],
+                               lines, inner or [[]] * 4, end)
+
+    def test_beats_follow_their_bar_lines(self):
+        self.assertEqual([t for t, _, _ in self.onto([0.0, 3.0, 4.0, 6.0], end=9.0)], [0, 1.5, 3, 3.5, 4, 5, 6, 7.5])
+        self.assertEqual(self.onto([None] * 4)[:3], [(0, 0, 0.0), (1, 0, 1.0), (2, 1, 0.0)])  # its own lines
+
+    def test_chords_and_stops_inside_a_bar_are_written(self):
+        # bar 1: its second beat comes late, at 1.4 s; bar 2: the singing stops at 2.9 s, on beat 0.8, and goes on at 3.5 s with the second beat
+        out = self.onto([0.0, 2.0, 4.0, 6.0], [[[0.5, 1.4]], [[0.4, 2.9], [0.5, 3.5]], [], []])
+        self.assertEqual(out[:6], [(0, 0, 0.0), (1.4, 0, 1.0), (2, 1, 0.0), (2.9, 1, 0.8), (3.5, 1, 1.0), (4, 2, 0.0)])
+        # a score whose points are bar lines only (song-app and find.py write each bar's end too): no beat to write them on
+        self.assertEqual(align.onto_bars([0.0, 2.0], [0.0, 2.0, 4.0], [(0, 0.0), (1, 0.0)], [0, 1], [0.0, 2.5], [[[0.5, 1.4]], []], 4.0),
+                         [(0, 0, 0.0), (2.5, 1, 0.0)])
+
+    def test_a_pickups_beats_keep_their_distance_to_the_first_bar_line(self):
+        out = align.onto_bars([1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], [(0, 3.0), (1, 0.0), (1, 1.0)], [1], [2.5], [[]], 4.5)
+        self.assertEqual(out, [(1.5, 0, 3.0), (2.5, 1, 0.0), (3.5, 1, 1.0)])
+
+    def test_its_own_lines_that_do_not_fit_are_laid_between_the_given_ones(self):
+        bars = lambda *a, **k: [t for t, _, beat in self.onto(*a, **k) if beat == 0]
+        own = (1, 1.5, 2, 3, 4, 5, 6, 7)
+        self.assertEqual(bars([None, 0.5, 4.0, 6.0], times=own), [0, 0.5, 4, 6])  # a start cut off: bar 1's own line is after bar 2
+        self.assertEqual(bars([None, None, 1.5, 6.0], times=own), [0, 0.75, 1.5, 6])
+        self.assertEqual(bars([0.0, None, 1.5, 6.0]), [0, 0.75, 1.5, 6])
+        self.assertEqual(bars([0.0, None, 4.0, 6.0], [[[0.5, 3.0]], [], [], []]), [0, 3 + 1 / 3, 4, 6])  # after the chord before it
+        self.assertEqual(bars([0.0, 2.0, 6.5, None]), [0, 2, 6.5, 7.25])
+        self.assertEqual(bars([0.0, 2.0, 4.5, None]), [0, 2, 4.5, 6])  # it fits: kept
+        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a chord past the next bar line
+            self.onto([0.0, 2.0, 4.0, 6.0], [[[0.5, 2.5]], [], [], []])
+
+    def line_up(self, bars, parts=None, end=9.0, **more):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"form": None, "verses": 1, "bars": bars, "end": end}, f)
+            f.flush()
+            return run(parts or [silence(1), sung(2.0), silence(2)], 1, extra=("--bars", f.name), **more)
+
+    def test_the_given_lines_are_written_and_the_rest_is_the_line_ups(self):
+        with_, without = {}, {}
+        out, bars = self.line_up([[0, 1.1, [[0.25, 2.0]]], [1, 3.3], [2, None], [3, 7.1]], keep=with_)
+        _, own = run([silence(1), sung(2.0), silence(2)], 1, keep=without)
+        np.testing.assert_allclose(bars, [1.1, 3.3, own[2], 7.1], atol=0.002)
+        self.assertIn([1.8, 0, 0.5], with_["points"])  # the chord inside the bar, 0.2 s early as the bar lines
+        self.assertTrue(with_["check"]["given_bars"])
+        self.assertNotIn("given_bars", without["check"])
+        self.assertNotIn("listen: the given", out)
+        for key in ("cost", "transpose", "sung"):
+            self.assertEqual(with_["check"][key], without["check"][key])
+        self.assertEqual(with_["check"]["bar_lengths"][0], 2.2)
+
+    def test_lines_far_from_its_own_are_named_but_never_asked_about(self):
+        out, _ = self.line_up([[0, 1.0], [1, 4.2], [2, 6.2], [3, 7.0]])
+        self.assertIn("listen: the given times are over 1 s from the line-up's own at bar 2 (4 s) to 3", out)
+        self.assertNotIn("ASK", out)
+
+    def test_a_refused_list_leaves_no_timing(self):
+        for quiet, bars in ((1, [[0, 1.0], [2, 3.0], [1, 5.0], [3, 7.0]]),
+                            (0, [[0, 0.05], [1, 0.1], [2, 5.0], [3, 7.0]])):  # the lead makes 0 of both
+            with self.subTest(bars=bars), tempfile.TemporaryDirectory() as d:
+                os.mkdir(song := os.path.join(d, "song"))
+                score(song)
+                soundfile.write(wav := os.path.join(d, "c.wav"), np.concatenate([silence(quiet), sung(2.0), silence(2)]), SR)
+                json.dump({"form": None, "verses": 1, "bars": bars, "end": 9.0}, open(os.path.join(d, "bars.json"), "w"))
+                r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", wav, "--start", "0", "--end", str(quiet + 10),
+                                    "--song", song, "--song-prefix", "songs/t/s/1/", "--out", os.path.join(d, "out"),
+                                    "--bars", os.path.join(d, "bars.json")], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("--bars: ", r.stderr)
+                self.assertIn("bar", r.stderr)
+                self.assertFalse(os.path.exists(os.path.join(d, "out", "timing.json")))
+
+
+class Loudness(unittest.TestCase):
+    """audio.mp3 is written at one loudness, whatever the concert's (eeron-omat-taskit#358)."""
+
+    def cut(self, y):
+        with tempfile.TemporaryDirectory() as d:
+            soundfile.write(wav := os.path.join(d, "c.wav"), y, SR)
+            mp3 = os.path.join(d, "a.mp3")
+            before = align.read_cut(wav, 0, len(y) / SR, mp3)
+            align.even_loudness(wav, 0, len(y) / SR, mp3)
+            said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", mp3, "-af", "ebur128=peak=true", "-f", "null", "-"],
+                                  capture_output=True, text=True).stderr.rpartition("Summary:")[2]
+            after = align.librosa.load(mp3, sr=SR)[0]
+        return before, after, *(float(said.split(x)[1].split()[0]) for x in ("I:", "Peak:"))
+
+    def test_a_loud_and_a_quiet_concert_come_out_alike_and_quiet_singing_stays_quiet(self):
+        for loud in (0.02, 0.5):
+            with self.subTest(loud=loud):
+                before, after, level, _ = self.cut(np.concatenate([sung(2.0, loud), sung(2.0, loud / 4)]))
+                self.assertAlmostEqual(level, align.LOUDNESS, delta=0.3)
+                self.assertEqual(len(before), len(after))
+                half = lambda y: np.std(y[:len(y) // 2]) / np.std(y[len(y) // 2:])
+                self.assertAlmostEqual(half(after) / half(before), 1, delta=0.02)
+
+    def test_a_clap_is_held_under_the_peak(self):
+        y = sung(2.0, 0.1)
+        y[SR:SR + 200] = 0.9 * np.hanning(200) * np.sin(np.arange(200))
+        *_, level, peak = self.cut(y)
+        self.assertLess(peak, 0)
+        self.assertAlmostEqual(level, align.LOUDNESS, delta=1)
+
+    def test_a_silent_cut_is_left_alone(self):
+        before, after, *_ = self.cut(np.zeros(3 * SR))
+        np.testing.assert_array_equal(before, after)

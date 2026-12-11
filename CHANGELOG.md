@@ -11,6 +11,9 @@ developers are listed under *Behind the scenes*.
   concert, so the site can show the score along with it. `src/recordings/find.py` finds them with a model
   trained on a male choir's concerts (`choir.pth`, based on Spotify's basic-pitch), and `align.py`, moved here from
   stemmanauhat-cf, makes the bar times exact. See [docs/recording-to-score.md](docs/recording-to-score.md). (#528)
+- **Recordings**: the bars follow the choir more closely. `find.py` listens to each song again and places every chord, so the
+  score waits when the choir holds a chord or stops; on other choirs' recordings 90-98 % of the bars are within 0.3 seconds,
+  where `align.py`'s own times had 78-82 %. Every cut is also brought to the same loudness (-20 LUFS). (#529)
 - **Publish**: a score whose style joins runs of empty bars into one multi-bar rest
   (some scans carry it) publishes again. The published copy shows every bar on its own,
   so the bar count no longer fails with "MuseScore counts 71 bars and the score 77". (#525)

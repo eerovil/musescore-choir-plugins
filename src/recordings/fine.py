@@ -1,0 +1,202 @@
+"""Each bar's time to about a tenth of a second, from the notes the model hears (eeron-omat-taskit#358, eeron-omat-taskit#435).
+
+place.py finds the bars at 5.4 frames a second, with every bar line on a frame where the whole concert fits best, and no
+bar may stand still. Here one song is gone through again at 21.5 frames a second, chord by chord: the choir may hold a
+chord or stop after it, and drift in tempo, each at a cost. The choir's own pitch is followed first: the sound is moved
+to the printed key before the model reads it, so a choir that sinks is heard as well as one that does not."""
+import functools, json, os
+import numpy as np
+import numba as nb
+import pretty_midi
+import ear
+from ear import HOP, SR
+
+EAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "choir-bars.pth")  # better than choir.pth here, worse at finding the songs
+POOL = 4; FPS = SR / HOP / POOL  # 21.5 frames a second
+GAP = 3  # place.py's: a step of up to this many bars is still one run, and its form has the bars between
+LOW, HIGH = 36 - 21, 85 - 21  # the notes looked at, C2 to C6, counted from the piano's lowest
+ROOM = 4.0  # s of sound kept on both sides of the song
+REACH = 3.0  # s a chord may move in one round
+ROUNDS, STILL = 7, 0.1  # rounds at most; it is done when no bar line moves more than this (s)
+PAUSE = 0.25  # s a chord is held over its time, or followed by silence, for the score to wait at its end
+
+# What the placing costs, in the same measure as a second of a chord that fits: its notes' log odds less the others'.
+TEMPO = 6.0  # a change of tempo, times its size (the logarithm of the two tempos)
+HOLD, HELD = 1.5, 1.0  # holding a chord over its time: once, and a second
+STOP, STOPPED = 0.6, 0.5  # silence after a chord: once, and a second
+INSIDE = 1.0  # a stop inside a bar costs this much more than one before a bar line
+LAST = 0.25  # the song's last chord may be held for this share of the cost
+SILENT = 3.0  # a frame of silence where a note should sound
+STRIKE = 0.15  # weight of the note starts the model hears
+UNHEARD = 0.5  # a printed note never heard this strongly near its place is left out: a voice may be missing
+PACES = np.exp(np.arange(-12, 13) * .09)  # how many times the printed length a chord may take: a third to three
+
+
+class NoRoom(Exception):
+    """The place given is too short for the song's chords."""
+
+
+@functools.lru_cache(8)
+def notes_of(folder):
+    """(each bar's start in the score and its end last, the bars' numbers, the notes as [start, end, piano key])"""
+    t = json.load(open(f"{folder}/timing.json")); P = [p for p in t["points"] if p[2] == 0.0]
+    N = [(n.start, n.end, n.pitch - 21) for part in pretty_midi.PrettyMIDI(f"{folder}/score.mid").instruments for n in part.notes if 21 <= n.pitch < 109]
+    return np.array([p[0] for p in P] + [t["duration"]]), [p[1] for p in P], np.array(N).reshape(-1, 3)
+
+
+def chords(folder, bars):
+    """The chords of the bars (their places in playing order), in turn: what sounds [chord, note], what is struck [chord, note],
+    the printed seconds, and where each is: which of the bars, and how far in it (0 to 1)."""
+    at, _, N = notes_of(folder); S, Z, P = N[:, 0], N[:, 1], N[:, 2].astype(int); per = {}
+    for b in set(bars):
+        a, z = at[b], max(at[b + 1], at[b] + .05); cuts = [a]
+        for s in sorted({round(s, 3) for s in S if a + .04 < s < z - .04} | {round(s, 3) for s in Z if a + .12 < s < z - .12}):
+            if s - cuts[-1] > .07: cuts.append(s)
+        per[b] = []
+        for u, v in zip(cuts, cuts[1:] + [z]):
+            R = np.zeros((2, 88)); R[0, P[(S <= (u + v) / 2) & (Z > (u + v) / 2)]] = 1; R[1, P[np.abs(S - u) < .07]] = 1
+            per[b].append((R[:, LOW:HIGH], v - u, (u - a) / (z - a)))
+    out = [(R[0], R[1], long, k, f) for k, b in enumerate(bars) for R, long, f in per[b]]
+    return tuple(np.array(x) for x in zip(*out))
+
+
+def pitch(y, folder, bars, lines, key):
+    """How far from the print the choir sings, in semitones, every 4 s of y: (seconds, semitones). From the sound itself at
+    the score's notes and their overtones, with the bars at lines; at most 1.5 semitones from key, and it moves slowly."""
+    import librosa
+    at, _, N = notes_of(folder); tenths = np.arange(-15, 16); hop = 1024; fps = SR / hop; low, n = 30, 720
+    C = np.log1p(np.abs(librosa.cqt(y, sr=SR, hop_length=hop, fmin=librosa.midi_to_hz(low), n_bins=n, bins_per_octave=120)))
+    C -= C.mean(0); A = np.zeros((int(len(y) / SR / 4) + 1, len(tenths)))
+    for b, u, v in zip(bars, lines, lines[1:]):
+        for s, e, p in N[(N[:, 0] >= at[b] - .01) & (N[:, 0] < at[b + 1] - .01)]:
+            t0, t1 = np.interp([s + .01, min(e, at[b + 1])], at[b:b + 2], (u, v)); f0, f1 = int((t0 + .1) * fps), min(int(t1 * fps), C.shape[1])
+            if f1 <= f0: continue
+            for over, weight in ((0, 1), (12, .6), (19.02, .4)):
+                c = round((p + 21 + key + over - low) * 10)
+                if 15 <= c < n - 16: A[min(int((f0 + f1) / 2 / fps / 4), len(A) - 1)] += weight * C[c - 15:c + 16, f0:f1].sum(1) / fps
+    Z = np.pad(A, ((1, 1), (0, 0))); Z = Z[:-2] + Z[1:-1] + Z[2:]; Z -= Z.mean(1, keepdims=True); Z /= max(Z.std(), 1e-9)
+    cost = .6 * np.abs(tenths[:, None] - tenths); V = Z[0]; back = []
+    for z in Z[1:]: S = V[:, None] - cost; back.append(S.argmax(0)); V = S.max(0) + z
+    x = [int(V.argmax())]
+    for b in back[::-1]: x.append(b[x[-1]])
+    return np.arange(len(A)) * 4 + 2, key + tenths[x[::-1]] / 10
+
+
+@nb.njit(cache=True)
+def path(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo):
+    """Where each chord starts (frames, the end last), and the pace of each. fit: [chord, frame]; rest: how well silence fits each
+    frame; strike: the gain of starting a chord at a frame; at: the places to look round, w frames each way; tempo: for each chord.
+    All -1 when no way through gives every chord a frame."""
+    K, n = fit.shape; W = 2 * w + 1; S = len(paces); none = -1e18; V = np.full((W, S), none)
+    came, pace = np.zeros((K, W, S), np.int32), np.zeros((K, W, S), np.int16)
+    for i in range(W):
+        if 0 <= at[0] - w + i < n: V[i] = 0
+    for k in range(K):
+        t0, u0 = at[k] - w, at[k + 1] - w; M = at[k + 1] + w + 2 - t0; upto = np.zeros(n + 1)
+        for f in range(n): upto[f + 1] = upto[f] + fit[k, f]
+        E = np.full((W, S), none); frm = np.zeros((W, S), np.int32); plain = np.empty(M); start = np.empty(M, np.int32)
+        for s in range(S):
+            plain[:] = none; x = long[k] * paces[s]
+            for i in range(W):
+                t = t0 + i
+                if V[i, s] <= none / 10 or t < 0: continue
+                for d in (int(np.floor(x)), int(np.ceil(x))):
+                    u = t + max(d, 1)
+                    if u > n or u - t0 >= M: continue
+                    v = V[i, s] + upto[u] - upto[t] + strike[k, min(t, n - 1)]
+                    if v > plain[u - t0]: plain[u - t0] = v; start[u - t0] = t
+            H = G = none; h = g = 0  # the best so far that is held, and that has stopped; their starts
+            for m in range(M):
+                u = t0 + m
+                if u < 0 or u > n: continue
+                if u > 0: H += fit[k, u - 1] - held[k]; G += rest[u - 1]
+                if plain[m] - hold[k] > H: H = plain[m] - hold[k]; h = start[m]
+                best, b = (H, h) if H > plain[m] else (plain[m], start[m])
+                if 0 <= u - u0 < W: E[u - u0, s], frm[u - u0, s] = (G, g) if G > best else (best, b)
+                if best - stop[k] > G: G = best - stop[k]; g = b
+        for j in range(W):
+            for s in range(S):
+                best = none; b = 0
+                for q in range(S):
+                    v = E[j, q] - tempo[k] * abs(np.log(paces[s] / paces[q]))
+                    if v > best: best = v; b = q
+                V[j, s] = best; pace[k, j, s] = b; came[k, j, s] = frm[j, b]
+    j = s = 0; best = none
+    for a in range(W):
+        for b in range(S):
+            if V[a, b] > best: best = V[a, b]; j = a; s = b
+    T = np.full(K + 1, -1); P = np.zeros(K)
+    if best <= none / 10: return T, P
+    T[K] = at[K] - w + j
+    for k in range(K - 1, -1, -1):
+        q = pace[k, j, s]; T[k] = came[k, j, s]; P[k] = paces[q]; j = T[k] - (at[k] - w); s = q
+    return T, P
+
+
+def once(heard, starts, quiet, score, *layouts):
+    """The chords placed once round where layouts[0] has them (seconds, the end last): (starts and the end, paces).
+    Another layout only says where else a chord's notes may be heard."""
+    R, struck, long, bar, _ = score; n = len(heard); odds = lambda p: np.log(np.clip(p, 1e-3, .999) / (1 - np.clip(p, 1e-3, .999)))
+    on = R.sum(1); L = odds(heard).astype(np.float64); others = 1 - R; R = R.copy()
+    for k in np.flatnonzero(on > 1):
+        near = np.concatenate([heard[int(max(0, t[k] - 2) * FPS):int((t[k + 1] + 2) * FPS)] for t in layouts])
+        if len(near) < 4: continue
+        out = (R[k] > 0) & (np.sort(near, 0)[-4] < UNHEARD)
+        if out.sum() < on[k]: R[k, out] = 0
+    sung = on > 0; rest = -(L.max(1) + L.mean(1)) / 2
+    fit = R @ L.T / np.maximum(R.sum(1), 1)[:, None] - others @ L.T / np.maximum(others.sum(1), 1)[:, None]; fit[~sung] = rest
+    mute = np.ix_(sung, quiet); silent = fit[mute] - SILENT
+    fit, rest = np.logaddexp(fit, 0), np.logaddexp(rest, 0); fit[mute] = silent  # no sound costs more than one that says nothing: else bars are squeezed to be rid of it
+    o = np.pad(starts, ((1, 1), (0, 0))); o = odds(np.max([o[:-2], o[1:-1], o[2:]], 0)); o -= o.mean(0)
+    strike = STRIKE * (struck @ o.T) / np.maximum(struck.sum(1), 1)[:, None]
+    z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
+    hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
+    at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
+    # After the last chord nothing needs explaining: from there on every frame is weighed against "the singing has stopped", and the rests run at tempo
+    hold[z + 1:] = stop[z + 1:] = 50; at[z + 2:] = np.minimum(n, at[z + 1] + np.round(np.cumsum(long[z + 1:]) * FPS).astype(np.int64))
+    after = rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
+    t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, np.full(K, TEMPO))
+    if t[0] < 0: raise NoRoom
+    return t / FPS, p
+
+
+def fine(folder, row, y, weights=EAR):
+    """[[second, bar number, its place in playing order, inner], ...] for a place.py row, one for every bar of its form, and the
+    end's second; y: the recording. The seconds are where the bars sound; inner: [share of the bar's score time, second] where
+    each later chord starts, and where the score comes to a chord's end and waits (PAUSE). A bar place.py stepped over (at most GAP on) is
+    laid between its neighbours first. The bars nobody sings before the first note and after the last keep place.py's times."""
+    at, nums, _ = notes_of(folder); B = []
+    for (s, _, i), (e, _, j) in zip(row["bars"], row["bars"][1:] + [[row["end"], None, None]]):
+        run = range(i, j) if j is not None and 0 < j - i <= GAP else [i]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
+        B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
+    lines = np.array([s for s, _ in B] + [row["end"]], float); order = [i for _, i in B]; inner = [[] for _ in order]
+    on, _, _, bar, _ = chords(folder, order); sung = bar[on.any(1)]  # the bars whose notes can be listened for: not one with only a grace note
+    if len(sung):
+        a, z = sung[0], sung[-1] + 1; cut = max(0, int((lines[a] - ROOM) * SR)); y = y[cut:int((lines[z] + ROOM) * SR)]; cut /= SR
+        score = chords(folder, order[a:z]); skip = int(np.argmax(score[0].any(1))); score = tuple(x[skip:] for x in score); secs, bar, into = score[2:]
+        new = np.flatnonzero(np.append(True, np.diff(bar) > 0)); T = lines[a:z + 1] - cut
+        heard, starts = ear.notes(weights, y, k=POOL, pitch=pitch(y, folder, order[a:z], T, row["key"]), starts=True)
+        loud = np.convolve(ear.pool(y * y, HOP * POOL // 2), np.ones(4) / 4, "same")[1::2]; loud = 10 * np.log10(np.append(loud, np.zeros(len(heard)))[:len(heard)] + 1e-10)
+        quiet = loud < np.percentile(loud, 90) - 30; layout = lambda T: np.append(T[bar] + into * (T[bar + 1] - T[bar]), T[-1]); was = []
+        for i in range(ROUNDS):
+            was.append(layout(T))
+            t, p = once(heard[:, LOW:HIGH], starts[:, LOW:HIGH], quiet, score, *(was[-1:] if i < 3 else was[:-3:-1]))  # two layouts that keep swapping are weighed on the same notes
+            new_T = np.append(t[new], t[-1]); new_T[0] -= into[0] * (at[order[a] + 1] - at[order[a]]) * p[0]  # the first bar's line, when it begins with a rest
+            done = np.abs(new_T - T).max() < STILL; T = new_T
+            if done: break
+        lines[a:z + 1] = T + cut
+        for m, (k, f, sec) in enumerate(zip(bar + a, into, secs)):
+            done_at = t[m] + sec * p[m]
+            if f > 0: inner[k].append([round(float(f), 4), round(float(t[m] + cut), 3)])
+            if t[m + 1] - done_at > PAUSE: inner[k].append([round(float(f + (sec - .03) / max(at[order[k] + 1] - at[order[k]], .05)), 4), round(float(done_at + cut), 3)])
+        for k in range(a, 0, -1): lines[k - 1] = min(lines[k - 1], lines[k] - .1)
+        for k in range(z, len(lines) - 1): lines[k + 1] = max(lines[k + 1], lines[k] + .1)
+    return [[round(float(s), 3), int(nums[i]), int(i), x] for s, i, x in zip(lines, order, inner)], round(float(lines[-1]), 3)
+
+
+def added(songs, row, y, weights=EAR):
+    """The row with "given": its fine bar times as align.py's --bars file has them; {}: it got none, so align.py's own are to be used."""
+    if row["start"] is None: return row
+    try: bars, end = fine(f"{songs}/{row['slug']}", row, y, weights)
+    except NoRoom: return dict(row, given={})
+    return dict(row, given=dict(form=row["form"], verses=1, bars=[[n, s, inner] for s, n, _, inner in bars], end=end))

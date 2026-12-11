@@ -1,0 +1,115 @@
+"""fine.py on made-up notes: no recording and no network, but for the choir's pitch, which is measured from a made-up choir. It needs src/recordings/requirements.txt and is skipped without it."""
+import json, os, sys
+import pytest
+np = pytest.importorskip("numpy")
+for m in ("numba", "pretty_midi", "torch", "nnAudio", "librosa"): pytest.importorskip(m)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ear, fine
+import pretty_midi
+
+TUNE = [48, 52, 55, 60, 57, 53, 50, None]  # a note a bar of 2 s; nobody sings the last
+
+
+@pytest.fixture
+def song(tmp_path):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, p, 2 * i, 2 * i + 2) for i, p in enumerate(TUNE) if p]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=16.0, points=[[2.0 * i + b, i, b] for i in range(8) for b in (0.0, 1.0)])))
+    return str(tmp_path)
+
+
+NONE = .01
+
+
+@pytest.fixture
+def choir(monkeypatch):
+    """choir(sung): the recording of notes sung as [(semitone, start, end), ...], for an ear that hears them without a fault. The recording
+    holds its own clock, so that the ear knows which part of it it was given."""
+    def choir(sung, key=0):
+        def notes(weights, y, k, pitch, starts):
+            assert (weights, k, starts) == ("W", fine.POOL, True) and pitch == ("pitch", key)
+            n = len(y) // ear.HOP // k; X, O = np.full((n, 88), NONE), np.full((n, 88), NONE)
+            for p, u, v in sung:
+                u, v = (int(round((t - float(y[0]) + 1) * fine.FPS)) for t in (u, v)); X[max(u, 0):max(v, 0), p - 21] = .95
+                if 0 <= u < n: O[u, p - 21] = .9
+            return X, O
+        monkeypatch.setattr(ear, "notes", notes); monkeypatch.setattr(fine, "pitch", lambda y, folder, bars, lines, key: ("pitch", key))
+        return 1 + np.arange(int((max(v for *_, v in sung) + 8) * ear.SR)) / ear.SR  # never silent
+    return choir
+
+
+def tune(lines): return [(p, u, v) for p, u, v in zip(TUNE, lines, lines[1:]) if p]
+
+
+def row(starts, end, key=0, left=(), form="1-8"):
+    return dict(slug="", key=key, start=starts[0], end=end, form=form, bars=[[s, i, i] for i, s in enumerate(starts) if i not in left])
+
+
+TRUE = [10.0, 12.2, 14.6, 16.8, 19.0, 22.5, 25.0, 27.5, 29.5]  # bar 5 is held
+
+
+def test_every_bar_line_gets_to_where_the_notes_change(song, choir):
+    off = [.5, -.6, .7, -.4, .6, -.7, .5, 0, 0]
+    bars, end = fine.fine(song, row([t + o for t, o in zip(TRUE, off)][:8], 29.5, key=2), choir(tune(TRUE), 2), "W")
+    assert [b[1:3] for b in bars] == [[i, i] for i in range(8)] and [b[0] for b in bars[:7]] == pytest.approx(TRUE[:7], abs=.1)
+    assert bars[7][0] == pytest.approx(TRUE[7], abs=.1) and end == pytest.approx(29.5, abs=.06)  # the end after a rest stays
+    assert [len(b[3]) for b in bars] == [0, 0, 0, 0, 1, 0, 0, 0] and bars[4][3][0] == [.985, pytest.approx(21.3, abs=.3)]  # the score waits at the held one's end
+
+
+def test_a_line_further_off_than_one_round_reaches_gets_home(song, choir):
+    bars, _ = fine.fine(song, row([t + fine.REACH + 1 for t in TRUE[:8]], 33.5), choir(tune(TRUE)), "W")
+    assert [b[0] for b in bars[:7]] == pytest.approx(TRUE[:7], abs=.1)
+
+
+def test_a_bar_place_stepped_over_is_laid_between_its_neighbours(song, choir):
+    bars, _ = fine.fine(song, row(TRUE[:8], 29.5, left=(3,)), choir(tune(TRUE)), "W")
+    assert [b[2] for b in bars] == list(range(8)) and bars[3][0] == pytest.approx(TRUE[3], abs=.06)
+
+
+def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
+    lines = [10.0, 12.0, 14.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0]; notes = tune(lines); notes[2] = (TUNE[2], 14.0, 16.0)  # a second of silence after bar 3
+    silent = choir(notes); silent[int(16.05 * ear.SR):int(16.95 * ear.SR)] = 1e-4
+    (line, *_, inner), after = fine.fine(song, row(lines[:8], 27.0), silent, "W")[0][2:4]
+    assert (line, after[0]) == pytest.approx((14, 17), abs=.1) and len(inner) == 1 and inner[0] == [pytest.approx(.985), pytest.approx(16, abs=.15)]
+
+
+def test_chords_inside_a_bar_have_their_own_times(tmp_path, choir):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, p, i, i + 1) for i, p in enumerate([48, 52, 55, 60, 57, 53])]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=6.0, points=[[2.0 * i, i, 0.0] for i in range(3)])))
+    at = [5.0, 6.0, 7.0, 8.6, 9.6, 10.6, 11.6]  # the third chord is held
+    bars, end = fine.fine(str(tmp_path), row([5.2, 6.9, 9.4], 11.8, form="1-3"), choir(list(zip([48, 52, 55, 60, 57, 53], at, at[1:]))), "W")
+    assert [b[0] for b in bars] + [end] == pytest.approx([5, 7, 9.6, 11.6], abs=.1)
+    assert [[f for f, _ in b[3]] for b in bars] == [[.5], [.485, .5], [.5]] and [b[3][-1][1] for b in bars] == pytest.approx([6, 8.6, 10.6], abs=.1)
+
+
+def test_a_first_bar_with_only_a_grace_note_keeps_its_time(tmp_path, choir):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48, 0, .08), pretty_midi.Note(90, 52, 2, 4), pretty_midi.Note(90, 55, 4, 6)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=6.0, points=[[2.0 * i, i, 0.0] for i in range(3)])))
+    bars, end = fine.fine(str(tmp_path), row([5.0, 7.3, 8.8], 11.2, form="1-3"), choir([(52, 7, 9), (55, 9, 11)]), "W")
+    assert [b[0] for b in bars] + [end] == pytest.approx([5, 7, 9, 11], abs=.1)
+
+
+def test_a_repeat_goes_back_and_a_row_without_a_place_is_left_alone(song, choir):
+    r = dict(slug="", key=0, start=10.0, end=18.0, form="1-2,1-2", bars=[[10.0, 0, 0], [12.0, 1, 1], [14.0, 0, 0], [16.0, 1, 1]])
+    y = choir([(p, 10 + 2 * k, 12 + 2 * k) for k, p in enumerate(TUNE[:2] * 2)]); got = fine.added(song, r, y, "W")["given"]
+    assert [b[0] for b in got["bars"]] == [0, 1, 0, 1] and [b[1] for b in got["bars"]] == pytest.approx([10, 12, 14, 16], abs=.1)
+    assert (got["form"], got["verses"]) == ("1-2,1-2", 1) and fine.added(song, dict(slug="", start=None), y, "W") == dict(slug="", start=None)
+
+
+def test_a_place_too_short_for_the_chords_gets_no_times(tmp_path, choir):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48 + i % 5, .1 * i, .1 * i + .1) for i in range(400)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=40.0, points=[[2.0 * i, i, 0.0] for i in range(20)])))
+    r = dict(slug="", key=0, start=5.0, end=6.0, form="1-20", bars=[[5 + .05 * i, i, i] for i in range(20)])  # 400 chords in about 60 frames
+    assert fine.added(str(tmp_path), r, choir([(48, 5, 6)]), "W") == dict(r, given={})
+
+
+def test_a_sinking_choir_is_followed(song):
+    """Six notes sung from the print down to a semitone under it, with a voice's overtones."""
+    lines = [4.0 * i for i in range(9)]; y = []
+    for i, p in enumerate(TUNE):
+        t = np.arange(4 * ear.SR) / ear.SR; y.append(sum(.1 * np.sin(2 * np.pi * h * 440 * 2 ** (((p or 0) - i / 6 - 69) / 12) * t) / h for h in range(1, 6)) * (p is not None))
+    at, how = fine.pitch(np.concatenate(y).astype(np.float32), song, range(8), lines, 0)
+    assert np.interp([2, 10, 18, 26], at, how) == pytest.approx([0, -.33, -.67, -1], abs=.2)
