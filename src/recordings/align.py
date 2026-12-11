@@ -1069,7 +1069,8 @@ def main() -> None:
     # says that instead.
     calm, edge = quiet | applause, int(round(0.3 / dt))
     if calm.all():
-        say("ASK: no singing found in the cut: check --start and --end. Ask Eero before publishing.")
+        say("ASK: no singing found in the cut: " + ("is it the right recording?" if a.published_cut
+            else "check --start and --end.") + " Ask Eero before publishing.")
     else:
         if not calm[:edge].all():
             say("the cut starts while the choir sings: start it earlier, in the pause before the song")

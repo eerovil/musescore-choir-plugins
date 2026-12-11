@@ -132,10 +132,11 @@ def test_a_second_run_of_the_same_score_has_nothing_to_do(world, capsys):
     ({"timing": clock(0, 1, 0, 1, 2, seconds=2.2)}, 2, "another tempo"),
     ({}, 3, "words on lines 1, 2, 3, but played 2 times"),
 ])
-def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, said):
+@pytest.mark.parametrize("flags", [(), ("--new-bars",)])
+def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, said, flags):
     world.new.update(new)
     world.cleaned.write_text(score(lines))
-    assert said in world.stops() and world.sung == 0
+    assert said in world.stops(*flags) and world.sung == 0
 
 
 def test_other_notes_in_the_same_bars_are_asked_about_with_each_recording(world, capsys):
@@ -486,6 +487,35 @@ def test_back_stops_on_a_recording_lined_up_with_the_new_bars_since(bars):
     bars.run("--new-bars")
     bars.recording("syksy", OUT5, content="bb", song_prefix=bars.site.prefixes()["jm"])
     assert "cannot go back" in str(bars.stops("--back"))
+
+
+def test_new_bars_still_asks_about_other_notes_in_as_many_bars(world, monkeypatch, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    world.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"] = b"the concert"
+    world.tools = Tools(monkeypatch)
+    assert world.stops("--new-bars") == add_verses.EXIT_ASK and world.sung == 0
+    assert "ASK: jm, the notes: T1, bars 3: other notes" in capsys.readouterr().out
+
+
+def test_a_form_for_no_recording_of_the_song_stops(bars):
+    assert "--form names no recording of this song: jm/kevät" in str(bars.stops("--new-bars", "--form", "jm/kevät=1-5"))
+    assert bars.tools.calls == []
+
+
+def test_another_version_of_the_tools_lines_up_anew(bars, monkeypatch):
+    bars.run("--new-bars", "--dry-run")
+    calls = len(bars.tools.calls)
+    bars.run("--new-bars", "--dry-run")
+    assert len(bars.tools.calls) == calls
+    monkeypatch.setattr(reline, "tools", lambda: "another align.py")
+    bars.run("--new-bars", "--dry-run")
+    assert len(bars.tools.calls) > calls
+
+
+def test_back_stops_when_the_old_cut_is_gone(bars):
+    bars.run("--new-bars")
+    del bars.site.objects["recordings/jm/laulu/kevat/aa/audio.mp3"]
+    assert "has no audio.mp3 any more" in str(bars.stops("--back"))
 
 
 def test_form_needs_new_bars_and_its_shape(world):

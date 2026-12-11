@@ -30,6 +30,17 @@ FILES = ("audio.mp3", "timing.json")
 TYPES = {"audio.mp3": "audio/mpeg", "timing.json": "application/json"}
 
 
+def tools() -> str:
+    """What the line-up tools are: their code, models and this module's limits. Another version
+    of any of them makes a line-up anew, so a yes is never to an older tool's result."""
+    h = hashlib.sha256(json.dumps([DOUBTFUL, TIMEOUT]).encode())
+    for name in sorted(os.listdir(TOOLS)):
+        if name.endswith((".py", ".pth")):
+            with open(os.path.join(TOOLS, name), "rb") as f:
+                h.update(name.encode() + b"\0" + hashlib.sha256(f.read()).digest())
+    return h.hexdigest()
+
+
 class Failed(publish.PublishError):
     """The line-up did not finish: no timing to listen to, and no --asked takes it."""
 
@@ -100,7 +111,7 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     with open(os.path.join(bundle, "timing.json"), "rb") as f:
         score_timing = f.read()
     key = sha(json.dumps([switch.cut(recording), sha(audio), made_from, sha(midi), sha(score_timing),
-                          form, keys, sung], sort_keys=True).encode())[:16]
+                          form, keys, sung, tools()], sort_keys=True).encode())[:16]
     folder = os.path.join(out, "lineups", recording["choir"], recording["id"], key)
     done = os.path.join(folder, "done.json")
     if os.path.isfile(done):

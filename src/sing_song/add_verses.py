@@ -328,10 +328,11 @@ def made_from(a, run_record, client, out, folder):
     for choir, row in rows.items():
         live[choir] = on_site(client, row)
         stops, other, notes = compare.differences(live[choir], new)
-        if a.new_bars and not any(line.startswith("the parts are") for line in stops):
-            # other bars are what --new-bars is for: every recording is lined up with them again
-            notes = stops + other + notes
-            stops, other = [], []
+        if a.new_bars and stops and stops[0].startswith(compare.OTHER_BARS):
+            # another bar count is what --new-bars is for: every recording is lined up with it again.
+            # compare says nothing else then; any other stop, and other notes in as many bars, still count
+            notes = stops + notes
+            stops = []
         wrong += [f"{choir}: {line}" for line in stops]
         if other:
             changed[choir] = other
@@ -351,11 +352,11 @@ def made_from(a, run_record, client, out, folder):
     relined = {}   # each recording's line-up with the new bars, by its cut
 
     def check(found):
-        if a.new_bars:
-            return line_up(a, client, out, key, approval, found, relined)
         asked = [{"choir": choir, "name": "the notes", "doubts": lines,
                   "question": "Are these a later verse's notes, with verse 1's as they were? "
                               "The bars and the tempo are the same."} for choir, lines in changed.items()]
+        if a.new_bars:
+            return line_up(a, client, out, key, approval, found, relined, asked)
         doubted = questions(client, found, new["timing"], verses.verse_bars(words))
         for r in found:
             if r["choir"] in changed and not any(switch.cut(q) == switch.cut(r) for q in doubted):
@@ -407,11 +408,15 @@ def made_from(a, run_record, client, out, folder):
                 cuts if a.new_bars else None)
 
 
-def line_up(a, client, out, key, approval, found, relined):
+def line_up(a, client, out, key, approval, found, relined, asked=()):
     """--new-bars: line each recording up with the new bundle in `out`, keeping each line-up in
     `relined` by its cut. One that failed stops the run, and no --asked goes past it; one whose
     line-up asks is asked about, bound to that very line-up (its key and its timing's hash)."""
-    asked, failed = [], []
+    asked, failed = list(asked), []
+    unknown = set(a.form) - {f"{r['choir']}/{r['id']}" for r in found}
+    if unknown:
+        sys.exit("--form names no recording of this song: " + ", ".join(sorted(unknown))
+                 + ". Nothing was changed.")
     for r in found:
         done = relined.get(json.dumps(switch.cut(r)))
         if done is None:
@@ -458,6 +463,13 @@ def back(a, run_record, client, out):
     relined = {choir for choir, op in made.items() if op.get("cuts")}
 
     def check(found):
+        for c in cut_back.values():
+            # the old cut must still be there to go back to
+            have = {o["key"][len(c["old"]["prefix"]):] for o in client.list(c["old"]["prefix"])}
+            gone = [name for name in reline.FILES if name not in have]
+            if gone:
+                sys.exit(f"{c['choir']}/{c['id']}: {c['old']['prefix']} has no {', '.join(gone)} any more, "
+                         "so it cannot go back; nothing was changed")
         later = [r for r in found if r["choir"] in relined
                  and (cut_back.get((r["choir"], r["id"])) or {}).get("new", {}).get("content") != r["content"]]
         if later:

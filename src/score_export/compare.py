@@ -89,6 +89,9 @@ def _bar_seconds(timing: Dict) -> Dict[int, float]:
     return {bar: end - start for (bar, n, start), end in zip(played, ends) if n == 1}
 
 
+OTHER_BARS = "the score has "   # the stop for another bar count, which add_verses --new-bars lets by
+
+
 def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str], List[str]]:
     """(what stops a swap, what a person has to say yes to, what is only worth saying) between
     two versions, in words.
@@ -99,7 +102,7 @@ def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str], List[str]]:
         return [f"the parts are {', '.join(names[1])}; the site has {', '.join(names[0])}"], [], []
     before, after = _measures(old["musicxml"], old["parts"]), _measures(new["musicxml"], new["parts"])
     if len(before) != len(after):
-        return [f"the score has {len(after)} bars; the site's has {len(before)}"], [], []
+        return [f"{OTHER_BARS}{len(after)} bars; the site's has {len(before)}"], [], []
     wrong: List[str] = []
     changed: List[str] = []
     said: List[str] = []
