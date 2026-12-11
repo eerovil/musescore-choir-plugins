@@ -113,3 +113,23 @@ def test_a_sinking_choir_is_followed(song):
         t = np.arange(4 * ear.SR) / ear.SR; y.append(sum(.1 * np.sin(2 * np.pi * h * 440 * 2 ** (((p or 0) - i / 6 - 69) / 12) * t) / h for h in range(1, 6)) * (p is not None))
     at, how = fine.pitch(np.concatenate(y).astype(np.float32), song, range(8), lines, 0)
     assert np.interp([2, 10, 18, 26], at, how) == pytest.approx([0, -.33, -.67, -1], abs=.2)
+
+
+def test_a_shout_after_the_last_chord_does_not_hold_it(song, choir):
+    """A shout fits every note a little, so it fits the last chord better than silence does; it still is not the chord."""
+    y = choir(tune(TRUE) + [(p, TRUE[7], TRUE[7] + 3) for p in range(21, 109)])
+    real = ear.notes; shout = lambda *a, **k: (lambda X, O: (np.where(X == .95, .95, np.where(X > NONE, .8, X)), O))(*real(*a, **k))
+    ear.notes = shout
+    bars, end = fine.fine(song, row(TRUE[:8], 29.5), y, "W")
+    assert bars[7][0] == pytest.approx(TRUE[7], abs=.15)  # the last sung bar ends where the singing does, not at the shout's end
+
+
+def test_short_chords_repeating_a_sounding_note_go_by_their_starts(tmp_path, choir):
+    """Six short hits under a held note, sung late and faster than printed and ringing on between them: only where each starts shows them."""
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 60, 0, 2), pretty_midi.Note(90, 64, 2, 5)] + [pretty_midi.Note(90, 48, 2 + .5 * i, 2.2 + .5 * i) for i in range(6)]
+    pm.write(str(tmp_path / "score.mid")); (tmp_path / "timing.json").write_text(json.dumps(dict(duration=6.0, points=[[0.0, 0, 0.0], [2.0, 1, 0.0], [3.5, 2, 0.0], [5.0, 3, 0.0]])))
+    hits = [12.3 + .3 * i for i in range(6)]
+    sung = [(60, 10, 12), (64, 12, 15), (48, hits[0], 14.5)] + [(48, t, t + .01) for t in hits[1:]]  # struck again at each hit, heard all along
+    bars, _ = fine.fine(str(tmp_path), row([10.0, 12.0, 13.5, 15.0], 16.0, form="1-4"), choir(sung), "W")
+    assert bars[2][0] == pytest.approx(hits[3], abs=.1)
