@@ -120,8 +120,8 @@ def test_a_publish_overtaken_before_its_record_is_saved_says_so(tmp_path, monkey
     client = publish.Cloudflare(CONFIG, cf)
     real = publish._clean_up
 
-    def overtaken(current, client_, log, staging):
-        real(current, client_, log, staging)
+    def overtaken(current, client_, log, staging, *lists):
+        real(current, client_, log, staging, *lists)
         cf.db.execute("UPDATE songs SET prefix = 'songs/jm/laulu/other/' WHERE choir = 'jm'")
     monkeypatch.setattr(publish, "_clean_up", overtaken)
     record = publish.publish(slug="laulu", title="Laulu", choir="jm", bundle=_bundle(tmp_path), client=client)

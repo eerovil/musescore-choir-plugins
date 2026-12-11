@@ -258,7 +258,7 @@ def song_language(song_dir, lang=None, change=None, words=()):
     foreign, _ = language_check.foreign_words(words)
     if language_check.looks_foreign(words):
         sys.exit("refused: no language saved and the words do not look Finnish (e.g. "
-                 f"{', '.join(foreign[:6])}). Set the language on the Start panel or run with --lang.")
+                 f"{', '.join(foreign[:6])}). Set the language on the Start panel or run sing_song.py with --lang.")
     return "fi"
 
 
@@ -273,46 +273,58 @@ def build_bundle(song_app, slug, out, folded=None):
     try:
         from dotenv import load_dotenv
         load_dotenv(".env")
-        from src.song_app import pipeline, publish, state
+        from src.song_app import state
         song = state.load(slug)
         cleaned = song.cleaned_path()
         if not os.path.exists(cleaned):
             cleaned = unicodedata.normalize("NFC", cleaned)   # .song.json may spell it NFD
         cleaned = os.path.abspath(cleaned)
-        groups = None
-        if folded:
-            # a part publishing leaves out of the folded score (a click staff of rests) is left
-            # out here too; the folded score numbers its staves 1, 2, ... in the groups' order
-            groups = [ids for _, ids in fold(cleaned, folded)]
-            sung = set(sung_staves(folded))
-            groups = [ids for k, ids in enumerate(groups, 1) if str(k) in sung]
-        settings = song.data.get("publish") or {}
-        record = song.data.get("record") or {}
-        bpm = None if pipeline.has_opening_tempo(cleaned) else \
-            settings.get("bpm") or record.get("bpm") or publish.DEFAULT_BPM
-        tempo_changes = settings.get("tempo_changes") or record.get("tempo_changes") or None
-        with tempfile.TemporaryDirectory() as tmp:
-            # as the app's own publish does (server._run_publish): the part names the Publish
-            # panel gave (#402) and the staff pairing it saved
-            bundle = publish.build_bundle(folded or cleaned, tmp, initial_bpm=bpm, tempo_changes=tempo_changes,
-                                          part_names=folded_names(settings.get("part_names"), groups),
-                                          staff_groups=None if folded else settings.get("staff_groups"),
-                                          gradual=settings.get("gradual"), log=log)
-            shutil.copy(bundle.musicxml, os.path.join(out, "score.musicxml"))
-            shutil.copy(os.path.join(tmp, "score.mid"), os.path.join(out, "score.mid"))
-            with open(os.path.join(out, "timing.json"), "w") as f:
-                json.dump(bundle.timing, f)
-            parts = [{"name": name, **getattr(bundle, "layout", {}).get(name, {})} for name in bundle.parts]
-        # the Publish panel's credits, else the score's own, as the app's publish takes them
-        credits = settings.get("credits")
-        if credits is None:
-            credits = publish.score_credits(folded or cleaned)
-        credits = {k: v for k, v in credits.items() if v}
-        manifest = {"slug": slug, "title": song.name, "parts": parts,
-                    "duration": bundle.timing["duration"], **credits}
+        manifest, groups = bundle_from(cleaned, song.data, slug, song.name, out, folded)
     finally:
         os.chdir(cwd)
     return manifest, cleaned, groups
+
+
+def bundle_from(cleaned, data, slug, title, out, folded=None, names=None, staff_groups=None):
+    """build_bundle() from a given cleaned score and the song's settings (`data`, .song.json):
+    (manifest, groups). `names` and `staff_groups` come before the settings' own: the parts of
+    the version on the site (add_verses.py)."""
+    from src.song_app import pipeline, publish
+    groups = None
+    if folded:
+        # a part publishing leaves out of the folded score (a click staff of rests) is left
+        # out here too; the folded score numbers its staves 1, 2, ... in the groups' order
+        groups = [ids for _, ids in fold(cleaned, folded)]
+        sung = set(sung_staves(folded))
+        groups = [ids for k, ids in enumerate(groups, 1) if str(k) in sung]
+    settings = data.get("publish") or {}
+    record = data.get("record") or {}
+    if names is None:
+        names = folded_names(settings.get("part_names"), groups)
+    if staff_groups is None and not folded:
+        staff_groups = settings.get("staff_groups")
+    bpm = None if pipeline.has_opening_tempo(cleaned) else \
+        settings.get("bpm") or record.get("bpm") or publish.DEFAULT_BPM
+    tempo_changes = settings.get("tempo_changes") or record.get("tempo_changes") or None
+    with tempfile.TemporaryDirectory() as tmp:
+        # as the app's own publish does (server._run_publish): the part names the Publish
+        # panel gave (#402) and the staff pairing it saved
+        bundle = publish.build_bundle(folded or cleaned, tmp, initial_bpm=bpm, tempo_changes=tempo_changes,
+                                      part_names=names, staff_groups=staff_groups,
+                                      gradual=settings.get("gradual"), log=log)
+        shutil.copy(bundle.musicxml, os.path.join(out, "score.musicxml"))
+        shutil.copy(os.path.join(tmp, "score.mid"), os.path.join(out, "score.mid"))
+        with open(os.path.join(out, "timing.json"), "w") as f:
+            json.dump(bundle.timing, f)
+        parts = [{"name": name, **getattr(bundle, "layout", {}).get(name, {})} for name in bundle.parts]
+    # the Publish panel's credits, else the score's own, as the app's publish takes them
+    credits = settings.get("credits")
+    if credits is None:
+        credits = publish.score_credits(folded or cleaned)
+    credits = {k: v for k, v in credits.items() if v}
+    manifest = {"slug": slug, "title": title, "parts": parts,
+                "duration": bundle.timing["duration"], **credits}
+    return manifest, groups
 
 
 def folded_names(names, groups):
@@ -797,6 +809,15 @@ def site_client():
     return publish.Cloudflare(config)
 
 
+def site_lists(client, slug):
+    """The lists the song is on and the version each serves; stops the run when they cannot be read."""
+    from src.song_app import publish
+    try:
+        return publish.site_lists(client, slug)
+    except Exception as e:   # a D1 error, a timeout, a refused key
+        sys.exit(f"could not read the song's lists on the site: {e}")
+
+
 def sung_choirs(client, slug, choirs):
     """The choirs among `choirs` whose live version of the song on the site is sung (#483).
     A choir that cannot be read stops the run: publishing blind could replace a sung version."""
@@ -811,52 +832,60 @@ def sung_choirs(client, slug, choirs):
     return sung
 
 
-def publish_to_site(slug, choir, bundle_dir, manifest, sung_by, places, cleaned, version=None,
-                    client=None, piano_over_sung=False, language=None):
-    """Send the bundle (with the sung MP3s when there are) to the site's `choir` list with the
-    app's own publish code, and keep the record on the song as the app's Publish does, so the
-    next publish from either takes this version away. Review's approval is not needed here.
-    A sung publish records the singer `version` it was sung with (#453) and the `language` (#484).
-
-    A piano-only bundle raises ``publish.SungOnSite`` rather than replace a sung version on
-    the site, unless `piano_over_sung` (#483); any other failure is ``publish.PublishError``."""
-    from src.song_app import publish, state
-    if client is None:
-        client = site_client()
-    song = state.load(slug)
-    settings = song.data.get("publish") or {}
+def made_bundle(bundle_dir, manifest, sung_by):
+    """What a run wrote into `bundle_dir`, as the app's publish code takes it."""
+    from src.song_app import publish
     sung = {}
     if manifest.get("sung"):
         for i, (part, (_, credit)) in enumerate(zip(manifest["parts"], sung_by), 1):
             sung[part["name"]] = {"mp3": os.path.join(bundle_dir, sung_file(i, part["name"])),
                                   "voice": credit}
-    bundle = publish.Bundle(
+    return publish.Bundle(
         musicxml=os.path.join(bundle_dir, "score.musicxml"), midi=os.path.join(bundle_dir, "score.mid"),
         timing=json.load(open(os.path.join(bundle_dir, "timing.json"))),
         parts=[p["name"] for p in manifest["parts"]],
         layout={p["name"]: {k: p[k] for k in ("staff", "voices") if k in p} for p in manifest["parts"]
                 if "staff" in p}, sung=sung,
         words=os.path.join(bundle_dir, "words.json") if sung and os.path.exists(os.path.join(bundle_dir, "words.json")) else "")
+
+
+def publish_to_site(slug, choir, bundle_dir, manifest, sung_by, places, cleaned, version=None,
+                    client=None, piano_over_sung=False, language=None, lists=None):
+    """Send the bundle (with the sung MP3s when there are) to the site's `choir` list with the
+    app's own publish code, and keep the record on the song as the app's Publish does, so the
+    next publish from either takes this version away. Review's approval is not needed here.
+    A sung publish records the singer `version` it was sung with (#453) and the `language` (#484).
+
+    A piano-only bundle raises ``publish.SungOnSite`` rather than replace a sung version on
+    the site, unless `piano_over_sung` (#483); any other failure is ``publish.PublishError``.
+    `lists` is what the site said of the song's lists when the run began (``publish.publish``)."""
+    from src.song_app import publish, state
+    if client is None:
+        client = site_client()
+    song = state.load(slug)
+    settings = song.data.get("publish") or {}
+    bundle = made_bundle(bundle_dir, manifest, sung_by)
     choirs = publish.site_choirs(client)
+    if lists is None:
+        lists = publish.site_lists(client, slug)
     credits = {k: manifest[k] for k in publish.CREDITS if manifest.get(k)}
 
     record = publish.publish(slug=slug, title=manifest["title"], choir=choir, bundle=bundle,
                              client=client, credits=credits,
                              choirs=choirs, places=(settings.get("places") or []) + places, log=log,
-                             piano_over_sung=piano_over_sung)
+                             piano_over_sung=piano_over_sung, lists=lists)
     if not record.pop("live", True):
         log(f"{choir}: another publish replaced this one before it was recorded; its record was not saved")
         return
     record["published_against"] = state.file_fingerprint(cleaned)
-    record["sung"] = bool(sung)
-    if sung:
+    if bundle.sung:
         record["singer_version"] = version
         record["language"] = language
     with state.song_lock(slug):
         song = state.load(slug)
         pub = song.data.setdefault("publish", {})
         sites = publish.records(pub)
-        staging = [c["id"] for c in choirs if c.get("staging")]
+        staging = [c["id"] for c in choirs if c.get("staging") and c["id"] not in lists]
         for gone in publish.replaced(choir, sites, staging):
             del sites[gone]
         sites[choir] = record
@@ -1242,27 +1271,60 @@ def failure(code):
     return str(code).strip()[-500:]
 
 
+def find_singer():
+    """(the singer's python, the UFR pack's folder); stops the run when either is missing."""
+    venv = sing_venv()
+    python = os.path.join(venv, "bin", "python")
+    ufr_dir = os.environ.get("UFR_DIR", "")
+    if not os.path.exists(python):
+        sys.exit(f"no singer at {venv}: run scripts/install-singer.sh")
+    if ufr_dir and not is_ours(ufr_dir) and is_download(ufr_dir):
+        sys.exit(f"UFR_DIR ({ufr_dir}) is the UFR pack as it downloads, for OpenUtau: run "
+                 f"scripts/install-singer.sh {shlex.quote(ufr_dir)} to build the singer's folder from it")
+    if not is_ours(ufr_dir):
+        sys.exit("download the UFR DiffSinger pack from https://utaufrance.com/telechargement-du-pack-diffsinger-ufr/ "
+                 "and run scripts/install-singer.sh <the .zip>; it sets UFR_DIR in .env")
+    return python, ufr_dir
+
+
+def sing_bundle(a, run_record, manifest, cleaned, bundle_dir, work, sung_by, lang, groups, pronounce, trial=None):
+    """Sing the bundle in `bundle_dir` (sing()) as the run's options say, with the graphics card
+    held, and mark its manifest sung. Returns what sing() does."""
+    python, ufr_dir = find_singer()
+    gpu = not a.cpu and nvidia_dir(python) is not None
+    log("singing every line on the remote runner" if a.remote_only
+        else f"singing on the {'graphics card' if gpu else 'processor'}")
+    # the card is one singer's at a time, and homr's reads take it too (#510); a run that
+    # sings only on the remote runner leaves this machine's card alone
+    card = gpu_card.hold(log, on_wait=lambda: run_record.step("waiting", **{"for": "graphics card"})) \
+        if gpu and not a.remote_only else contextlib.nullcontext()
+    with card:
+        run_record.step("singing", **{"for": None})
+        tried = sing(manifest, cleaned, bundle_dir, work, [v and v[0] for v in sung_by], lang, python,
+                     ufr_dir, gpu, parse_lang_from(a.lang_from), groups, a.resume, a.allow_silent,
+                     on_part=lambda i, n, name: run_record.step("singing", part=i, parts=n, part_name=name),
+                     version=run_record.record["version"], remote_only=a.remote_only,
+                     pronounce=pronounce, trial=trial)
+    if not trial:
+        manifest["sung"] = True
+        for part, (_, credit) in zip(manifest["parts"], sung_by):
+            part["voice"] = credit
+    return tried
+
+
 def sing_and_publish(a, run_record):
     # inside the run, so a song marked --waiting reads as failed with the reason, not waiting
     if a.remote_only and not a.no_sing and not (os.environ.get("REMOTE_RUNNER") or "").strip():
         sys.exit("--remote-only needs REMOTE_RUNNER in .env")
     out = os.path.abspath(a.out or f"/var/tmp/practice-{a.slug}")
     places = parse_places(a.place)
-    venv = sing_venv()
-    python = os.path.join(venv, "bin", "python")
-    ufr_dir = os.environ.get("UFR_DIR", "")
     if not a.no_sing:
-        if not os.path.exists(python):
-            sys.exit(f"no singer at {venv}: run scripts/install-singer.sh")
-        if ufr_dir and not is_ours(ufr_dir) and is_download(ufr_dir):
-            sys.exit(f"UFR_DIR ({ufr_dir}) is the UFR pack as it downloads, for OpenUtau: run "
-                     f"scripts/install-singer.sh {shlex.quote(ufr_dir)} to build the singer's folder from it")
-        if not is_ours(ufr_dir):
-            sys.exit("download the UFR DiffSinger pack from https://utaufrance.com/telechargement-du-pack-diffsinger-ufr/ "
-                     "and run scripts/install-singer.sh <the .zip>; it sets UFR_DIR in .env")
+        find_singer()
         pronounce = pronounce_env(a.slug, list(dict.fromkeys(a.publish)))
     choirs = list(dict.fromkeys(a.publish))
     client = site_client() if choirs else None
+    # what the site has before anything is built: a publish from elsewhere meanwhile is not undone (#530)
+    lists = site_lists(client, a.slug) if choirs else None
     if choirs and a.no_sing and not a.piano_over_sung:
         # Before anything is built: a piano-only run would replace a sung version (#483).
         sung = sung_choirs(client, a.slug, choirs)
@@ -1302,32 +1364,17 @@ def sing_and_publish(a, run_record):
             trial = (index, first, last, mp3)
         sung_by = voices_for(manifest["parts"], a.voices, voicing,
                              part_clefs(folded or cleaned, len(manifest["parts"])), only=trial and trial[0])
-        gpu = not a.cpu and nvidia_dir(python) is not None
-        log("singing every line on the remote runner" if a.remote_only
-            else f"singing on the {'graphics card' if gpu else 'processor'}")
-        # the card is one singer's at a time, and homr's reads take it too (#510); a run that
-        # sings only on the remote runner leaves this machine's card alone
-        card = gpu_card.hold(log, on_wait=lambda: run_record.step("waiting", **{"for": "graphics card"})) \
-            if gpu and not a.remote_only else contextlib.nullcontext()
-        with card:
-            run_record.step("singing", **{"for": None})
-            tried = sing(manifest, cleaned, bundle_dir, work, [v and v[0] for v in sung_by], lang, python,
-                         ufr_dir, gpu, parse_lang_from(a.lang_from), groups, a.resume, a.allow_silent,
-                         on_part=lambda i, n, name: run_record.step("singing", part=i, parts=n, part_name=name),
-                         version=run_record.record["version"], remote_only=a.remote_only,
-                         pronounce=pronounce, trial=trial)
+        tried = sing_bundle(a, run_record, manifest, cleaned, bundle_dir, work, sung_by, lang, groups,
+                            pronounce, trial)
         if trial:
             log(trial_said(trial[3], *tried))
             return
-        manifest["sung"] = True
-        for part, (_, credit) in zip(manifest["parts"], sung_by):
-            part["voice"] = credit
     elif a.lang or a.change_lang:
         # nothing is sung, but a language given is still saved (or refused) as the song's
         song_language(os.path.join(ROOT, "songs", a.slug), a.lang, a.change_lang, [])
     with open(os.path.join(bundle_dir, "manifest.json"), "w") as f:
         json.dump(manifest, f, ensure_ascii=False)
-    publish_choirs(a, run_record, choirs, client, bundle_dir, manifest, sung_by, places, cleaned)
+    publish_choirs(a, run_record, choirs, client, bundle_dir, manifest, sung_by, places, cleaned, lists)
     log(f"practice track: {bundle_dir}")
 
 
@@ -1341,7 +1388,7 @@ def stop(run_record, message, code=EXIT_REFUSED):
     raise SystemExit(code)
 
 
-def publish_choirs(a, run_record, choirs, client, bundle_dir, manifest, sung_by, places, cleaned):
+def publish_choirs(a, run_record, choirs, client, bundle_dir, manifest, sung_by, places, cleaned, lists=None):
     """Publish to each choir in turn. A choir whose sung version a piano-only run would replace
     is refused and the others still go (#483); any other failure stops here, and the run says
     which choirs it did not try and how to try them."""
@@ -1354,7 +1401,7 @@ def publish_choirs(a, run_record, choirs, client, bundle_dir, manifest, sung_by,
         try:
             publish_to_site(a.slug, choir, bundle_dir, manifest, sung_by, places, cleaned,
                             run_record.record["version"], client=client,
-                            piano_over_sung=a.piano_over_sung,
+                            piano_over_sung=a.piano_over_sung, lists=lists,
                             language=run_record.record.get("language"))
         except publish.SungOnSite as e:
             log(f"{choir}: {e}")

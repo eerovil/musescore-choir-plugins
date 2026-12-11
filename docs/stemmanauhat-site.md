@@ -26,7 +26,17 @@ site's Worker prunes them hourly (eerovil/stemmanauhat-cf#184), keeping per song
 the live version, the newest complete earlier one as a fallback, every version a
 concert recording (`recordings.song_prefix`) was lined up with, and anything
 uploaded in the last 7 days. Only a publish refused because the site has a sung
-version deletes its own uploads.
+version (`SungOnSite`) deletes its own uploads; one refused because the lists changed
+while it uploaded (`PublishedMeanwhile`) leaves them for the prune, since its write may
+have landed with its answer lost.
+
+A song's row and its recordings name the version together: a recording is listed
+only while its `song_prefix` is the song's `prefix`. A publish moves only the row,
+so it hides the recordings. `add_verses.py` (#530, `src/song_app/switch.py`) moves
+both in one D1 batch, which fails as a whole if a row or a recording is not as it
+was read, and keeps what it replaced, for the way back, as
+`switches/<version's prefix>switch.json`: outside every song folder, so no site route
+serves it (it names every list's rows and recordings).
 
 ```
 songs/<choir>/<slug>/<version>/      version = UTC time + 6 hex, 20261009T120000Z-3fa9c1
