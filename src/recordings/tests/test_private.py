@@ -68,12 +68,33 @@ def test_a_folder_link_is_refused_whatever_it_leads_to(copies, tmp_path):
     before = sorted(os.listdir(main))
     with pytest.raises(SystemExit, match="link to a folder"):
         private.refuse_links_out(str(out))
-    with pytest.raises(SystemExit, match="link to a folder"):
+    with pytest.raises(SystemExit, match="is a link"):
         private.private_folder(str(out))
     (outside / "01-one").unlink()
     with pytest.raises(SystemExit, match="link to a folder"):           # a harmless target too
         private.refuse_links_out(str(out))
     assert sorted(os.listdir(main)) == before
+
+
+@pytest.mark.parametrize("where", ["file", "dangling", "root"])
+def test_a_tools_own_folder_holds_no_link_at_all(copies, tmp_path, where):
+    """An outside file, one not there yet, or the folder itself linked elsewhere: refused, and the
+    outside target is left as it was, mode and all (review round 5 of #532)."""
+    outside, out = tmp_path / "outside", tmp_path / "verses"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine")
+    os.chmod(outside, 0o755)
+    if where == "root":
+        out.symlink_to(outside)
+    else:
+        (out / "work").mkdir(parents=True)
+        (out / "work" / "places.txt").symlink_to(outside / ("keep.txt" if where == "file" else "new.json"))
+    with pytest.raises(SystemExit, match="is a link"):
+        private.private_folder(str(out))
+    assert sorted(os.listdir(outside)) == ["keep.txt"] and (outside / "keep.txt").read_text() == "mine"
+    assert stat.S_IMODE(os.stat(outside).st_mode) == 0o755
+    if where != "root":
+        private.refuse_links_out(str(out))       # find.py and align.py keep the narrower rule
 
 
 def test_a_private_folder_is_its_owners_only(copies, tmp_path):

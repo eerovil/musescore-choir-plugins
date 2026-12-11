@@ -62,9 +62,23 @@ def refuse_links_out(folder: str) -> None:
         refuse_public(*links)
 
 
+def refuse_any_link(folder: str) -> None:
+    """Stop when `folder` (a folder a tool owns whole, such as add_verses.py's) is itself a link or
+    holds one anywhere, whatever it leads to, even nowhere yet: nothing the tool writes there, nor
+    its owner-only mode, goes through a link to another file."""
+    refuse_public(folder)
+    links = [folder] if os.path.islink(folder) else []
+    for top, dirs, files in os.walk(folder):        # links are listed, not followed
+        links += [os.path.join(top, n) for n in dirs + files if os.path.islink(os.path.join(top, n))]
+    if links:
+        raise SystemExit(f"{links[0]} is a link: this tool's own folder holds no links, so nothing "
+                         "it writes goes through one to another file")
+
+
 def private_folder(path: str) -> str:
-    """Make `path` (if need be) readable by its owner only, and give it."""
-    refuse_links_out(path)
+    """Make `path` (if need be) readable by its owner only, and give it. The tool owns it whole, so
+    no link at all is let in it (refuse_any_link)."""
+    refuse_any_link(path)
     os.makedirs(path, exist_ok=True)
     os.chmod(path, 0o700)
     return path

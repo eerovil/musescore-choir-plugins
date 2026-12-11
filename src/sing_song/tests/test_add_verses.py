@@ -540,7 +540,7 @@ def test_line_ups_never_go_inside_this_public_repository(bars, form, monkeypatch
 def test_a_link_under_out_into_a_copy_is_refused_before_anything_is_written(bars):
     os.makedirs(bars.out)
     os.symlink(reline.ROOT, os.path.join(bars.out, "lineups"))
-    assert "link to a folder" in str(bars.stops("--new-bars"))
+    assert "is a link" in str(bars.stops("--new-bars"))
     assert bars.tools.calls == [] and not os.path.exists(os.path.join(reline.ROOT, "jm"))
 
 
@@ -553,7 +553,7 @@ def test_a_folder_link_whose_own_child_leads_into_a_copy_is_refused(bars, tmp_pa
     os.symlink(outside, os.path.join(bars.out, "work"))
     before = sorted(os.listdir(reline.ROOT))
     for args in (("--new-bars",), ()):
-        assert "link to a folder" in str(bars.stops(*args))
+        assert "is a link" in str(bars.stops(*args))
     assert bars.tools.calls == [] and sorted(os.listdir(reline.ROOT)) == before
 
 
@@ -562,9 +562,31 @@ def test_a_link_already_in_out_into_a_copy_stops_the_run_before_anything(bars, c
     os.makedirs(bars.out)
     target = os.path.join(reline.ROOT, "verses-" + child)
     os.symlink(target, os.path.join(bars.out, child))
-    assert "inside this repository" in str(bars.stops("--new-bars"))
-    assert "inside this repository" in str(bars.stops())               # without --new-bars too
+    assert "is a link" in str(bars.stops("--new-bars"))
+    assert "is a link" in str(bars.stops())                            # without --new-bars too
     assert bars.tools.calls == [] and not os.path.exists(target)
+
+
+@pytest.mark.parametrize("where", ["asked.json", "work", "root"])
+def test_a_link_to_an_outside_file_in_the_runs_folder_stops_it_untouched(bars, tmp_path, where):
+    """Review round 5: asked.json or the pronunciation file through a link, or verses/ itself a link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine")
+    os.chmod(outside, 0o755)
+    if where == "root":
+        os.makedirs(os.path.dirname(bars.out), exist_ok=True)
+        os.symlink(outside, bars.out)
+    elif where == "work":
+        os.makedirs(os.path.join(bars.out, "work"))
+        os.symlink(outside / "keep.txt", os.path.join(bars.out, "work", "places.txt"))
+    else:
+        os.makedirs(bars.out)
+        os.symlink(outside / "asked.json", os.path.join(bars.out, "asked.json"))   # not there yet
+    for args in (("--new-bars",), ()):
+        assert "is a link" in str(bars.stops(*args))
+    assert sorted(os.listdir(outside)) == ["keep.txt"] and (outside / "keep.txt").read_text() == "mine"
+    assert oct(os.stat(outside).st_mode & 0o777) == oct(0o755) and bars.tools.calls == []
 
 
 def test_the_runs_folder_is_its_owners_only(bars):

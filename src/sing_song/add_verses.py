@@ -27,7 +27,7 @@ unsure; the switch moves each recording to its new cut with the lists (#532).
 
 A run that stops before the last step has changed nothing; run it again with --resume to keep
 what it sang. Its files go in one folder of the song's own, its owner's only (out_folder), with no
-link to a folder in it, so none is written through a link into this public repository (#532).
+link of any kind in it, so nothing is written through a link to another file (#532).
 """
 import argparse
 import hashlib
