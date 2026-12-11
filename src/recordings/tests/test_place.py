@@ -122,7 +122,7 @@ def test_a_note_in_a_passage_left_out_does_not_move_the_bar_line_after_it():
 
 def test_the_checking_methods_are_told_how_the_song_was_sung_before_too(tmp_path, monkeypatch):
     hints = {"own": dict(jumps=[[2, 1]], starts=[], ends=[], bars=[2.0] * 6)}; told = []
-    monkeypatch.setattr(L.ear, "audio", lambda p: None); monkeypatch.setattr(L.ear, "notes", lambda w, y, k: np.full((5 * L.ear.POOL // k, 88), w))
+    monkeypatch.setattr(L.ear, "audio", lambda p: None); monkeypatch.setattr(L.ear, "notes", lambda w, y: np.full((5, 88), w))
     monkeypatch.setattr(L.ear, "sound", lambda y: (np.zeros((5, 12)), np.zeros(5), np.zeros(5)))
     monkeypatch.setattr(L, "place", lambda songs, order, heard, usual, hints={}: told.append((heard[0].shape[1], hints)) or [])
     job = tmp_path / "job"; job.write_text(json.dumps(dict(audio="", songs="", orders=[["own"]], usual={}, hints=hints, weights=dict(trained=1, untrained=2))))
@@ -131,13 +131,13 @@ def test_the_checking_methods_are_told_how_the_song_was_sung_before_too(tmp_path
 
 
 def test_only_the_ears_asked_for_get_fine_bar_times(tmp_path, monkeypatch):
-    monkeypatch.setattr(L.ear, "audio", lambda p: None); monkeypatch.setattr(L.ear, "notes", lambda w, y, k: np.full((5 * L.ear.POOL // k, 88), w))
+    monkeypatch.setattr(L.ear, "audio", lambda p: "SOUND"); monkeypatch.setattr(L.ear, "notes", lambda w, y: np.full((5, 88), w))
     monkeypatch.setattr(L.ear, "sound", lambda y: (np.zeros((5, 12)), np.zeros(5), np.zeros(5)))
     monkeypatch.setattr(L, "place", lambda songs, order, *_: [dict(slug=s) for s in order])
-    monkeypatch.setattr(L.fine, "added", lambda songs, row, heard: dict(row, given=[songs, len(heard)]))
+    monkeypatch.setattr(L.fine, "added", lambda songs, row, y, weights: dict(row, given=[songs, y, weights]))
     job = tmp_path / "job"; job.write_text(json.dumps(dict(audio="", songs="S", orders=[["own"]], usual={}, hints={}, fine=["trained"], weights=dict(trained=1, untrained=2))))
     L.main(str(job), str(tmp_path / "out"))
-    assert json.load(open(tmp_path / "out")) == [dict(trained=[dict(slug="own", given=["S", 5 * L.ear.POOL // L.fine.POOL])], untrained=[dict(slug="own")], rules=[dict(slug="own")])]
+    assert json.load(open(tmp_path / "out")) == [dict(trained=[dict(slug="own", given=["S", "SOUND", 1])], untrained=[dict(slug="own")], rules=[dict(slug="own")])]
 
 
 def test_the_sung_order_names_bars_as_align_py_does():

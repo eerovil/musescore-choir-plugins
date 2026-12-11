@@ -408,11 +408,10 @@ def place(songs, order, heard, usual, hints={}):
 def main(job, out):
     j = json.load(open(job)); y = ear.audio(j["audio"]); chroma, db, fl = ear.sound(y); got = [{} for _ in j["orders"]]
     for name in ("trained", "untrained", "rules"):
-        F = None if name == "rules" else ear.notes(j["weights"][name], y, k=fine.POOL)
-        X = chroma if F is None else pool(F, ear.POOL // fine.POOL); n = min(len(X), len(db))
+        X = chroma if name == "rules" else ear.notes(j["weights"][name], y); n = min(len(X), len(db))
         for order, g in zip(j["orders"], got):
             g[name] = place(j["songs"], order, (X[:n], db[:n], fl[:n]), j["usual"], j["hints"])
-            if name in j.get("fine", []): g[name] = [fine.added(j["songs"], r, F) for r in g[name]]
+            if name in j.get("fine", []): g[name] = [fine.added(j["songs"], r, y, j["weights"][name]) for r in g[name]]
         print(name, "done", flush=True)
     with open(out + ".part", "w") as f: json.dump(got, f)
     os.replace(out + ".part", out)

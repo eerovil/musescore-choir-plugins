@@ -956,9 +956,9 @@ class GivenBars(unittest.TestCase):
             return align.given_bars(f.name, None, 1, self.IDS, start, 12.0)
 
     def test_times_are_counted_from_the_cut(self):
-        self.assertEqual(self.given([[0, 101.0], [1, None], [2, 105.0], [3, 107.0]], end=109.0, start=100.0),
-                         ([1.0, None, 5.0, 7.0], 9.0))
-        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[1], 12.0)  # never past the cut
+        self.assertEqual(self.given([[0, 101.0, [[0.5, 102.5]]], [1, None], [2, 105.0, []], [3, 107.0]], end=109.0, start=100.0),
+                         ([1.0, None, 5.0, 7.0], [[[0.5, 2.5]], [], [], []], 9.0))
+        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[2], 12.0)  # never past the cut
 
     def test_times_for_another_run_or_out_of_order_are_refused(self):
         good = [[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]]
@@ -967,38 +967,43 @@ class GivenBars(unittest.TestCase):
                 ("they are for", good[:3], {}), ("they are for", [good[0], [2, 3.0], [1, 5.0], good[3]], {}),  # as long, another order
                 ("bar 2 .* does not come after", [good[0], [1, 1.0], *good[2:]], {}),
                 ("bar 3 .* does not come after", [good[0], [1, None], [2, 0.5], good[3]], {}),
+                ("bar 2 .* does not come after", [[0, 1.0, [[0.5, 3.2]]], *good[1:]], {}),  # a chord past the next bar line
+                ("bar 1: its inner times", [[0, 1.0, [[0.5, 2.0], [0.4, 2.5]]], *good[1:]], {}),
+                ("bar 1: its inner times", [[0, 1.0, [[1.0, 2.0]]], *good[1:]], {}),
                 ("bar 1 .* outside the cut", [[0, -0.1], *good[1:]], {}), ("bar 4 .* outside the cut", [*good[:3], [3, 12.0]], {}),
-                ("the end .* after the last bar line", good, {"end": 7.0})):
+                ("the end .* after the last given time", good, {"end": 7.0}),
+                ("the end .* after the last given time", [*good[:3], [3, 7.0, [[0.5, 9.0]]]], {"end": 9.0})):
             with self.subTest(why=why, bars=bars, more=more), self.assertRaisesRegex(align.Unfit, why):
                 self.given(bars, **more)
 
-    def onto(self, lines, times=(0, 1, 2, 3, 4, 5, 6, 7), stops=(), end=8.0, sings=None, own_end=8.0):
+    def onto(self, lines, inner=None, end=8.0, times=range(8)):
         """Four bars of two beats, 2 s each, with the line-up's own times."""
-        return align.onto_bars(list(times), [float(x) for x in range(9)], [0, 2, 4, 6], self.IDS, sings or [True] * 8,
-                               list(stops), lines, end, own_end)
+        return align.onto_bars(list(times), [float(x) for x in range(9)], [(k, b) for k in self.IDS for b in (0.0, 1.0)], [0, 2, 4, 6],
+                               lines, inner or [[]] * 4, end)
 
     def test_beats_follow_their_bar_lines(self):
-        self.assertEqual(self.onto([0.0, 3.0, 4.0, 6.0]), [0, 1.5, 3, 3.5, 4, 5, 6, 7])
-        self.assertEqual(self.onto([None] * 4), list(range(8)))  # its own lines
-        self.assertEqual(self.onto([0.0, 2.0, 4.0, 6.0], end=9.0)[6:], [6, 7.5])
-        # a bar the line-up gave almost no time: its beats by the score
-        self.assertEqual(self.onto([0.0, 2.0, 4.0, 6.0], (0, 1, 4, 4, 4, 5, 6, 7))[2:4], [2, 3])
+        self.assertEqual([t for t, _, _ in self.onto([0.0, 3.0, 4.0, 6.0], end=9.0)], [0, 1.5, 3, 3.5, 4, 5, 6, 7.5])
+        self.assertEqual(self.onto([None] * 4)[:3], [(0, 0, 0.0), (1, 0, 1.0), (2, 1, 0.0)])  # its own lines
 
-    def test_a_stop_stays_where_it_is_heard(self):
-        # bar 2 (2-6 s) holds a stop 3-5 s: its second beat waits for the singing, also with the line earlier
-        times, stops = (0, 1, 2, 5, 6, 7, 8, 9), [(3.0, 5.0, 3.2)]
-        self.assertEqual(self.onto([0.0, 1.8, 6.4, 8.0], times, stops, 10.0, own_end=10.0)[2:5], [1.8, 5, 6.4])
-        # a sung bar line in the stop goes to where the singing starts again; nobody's bar stays
-        self.assertEqual(self.onto([0.0, 4.5, 6.4, 8.0], times, stops, 10.0, own_end=10.0)[2], 5.0)
-        self.assertEqual(self.onto([0.0, 4.5, 6.4, 8.0], times, stops, 10.0, [True, True, False] + [True] * 5, 10.0)[2], 4.5)
-        # but never past the next line, which would turn the two round
-        self.assertEqual(self.onto([0.0, 3.5, 4.5, 8.0], times, stops, 10.0, own_end=10.0)[2::2], [3.5, 5.0, 8.0])
+    def test_chords_and_stops_inside_a_bar_are_written(self):
+        # bar 1: its second beat comes late, at 1.4 s; bar 2: the singing stops at 2.9 s, on beat 0.8, and goes on at 3.5 s with the second beat
+        out = self.onto([0.0, 2.0, 4.0, 6.0], [[[0.5, 1.4]], [[0.4, 2.9], [0.5, 3.5]], [], []])
+        self.assertEqual(out[:6], [(0, 0, 0.0), (1.4, 0, 1.0), (2, 1, 0.0), (2.9, 1, 0.8), (3.5, 1, 1.0), (4, 2, 0.0)])
+        # a score whose points are bar lines only, as a MIDI file's: no beat to write them on
+        self.assertEqual(align.onto_bars([0.0, 2.0], [0.0, 2.0, 4.0], [(0, 0.0), (1, 0.0)], [0, 1], [0.0, 2.5], [[[0.5, 1.4]], []], 4.0),
+                         [(0, 0, 0.0), (2.5, 1, 0.0)])
+
+    def test_a_pickups_beats_keep_their_distance_to_the_first_bar_line(self):
+        out = align.onto_bars([1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], [(0, 3.0), (1, 0.0), (1, 1.0)], [1], [2.5], [[]], 4.5)
+        self.assertEqual(out, [(1.5, 0, 3.0), (2.5, 1, 0.0), (3.5, 1, 1.0)])
 
     def test_its_own_line_past_the_next_given_one_is_refused(self):
         with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a start cut off: bar 1 is left empty, and bar 2 comes before it
-            self.onto([None, 0.5, 4.0, 6.0], (1, 1.5, 2, 3, 4, 5, 6, 7))
+            self.onto([None, 0.5, 4.0, 6.0], times=(1, 1.5, 2, 3, 4, 5, 6, 7))
         with self.assertRaisesRegex(align.Unfit, "bar 2 "):
             self.onto([0.0, None, 1.5, 6.0])
+        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a chord past the next bar's own line
+            self.onto([0.0, None, 4.0, 6.0], [[[0.5, 2.5]], [], [], []])
 
     def line_up(self, bars, parts=None, end=9.0, **more):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
@@ -1008,9 +1013,10 @@ class GivenBars(unittest.TestCase):
 
     def test_the_given_lines_are_written_and_the_rest_is_the_line_ups(self):
         with_, without = {}, {}
-        out, bars = self.line_up([[0, 1.1], [1, 3.3], [2, None], [3, 7.1]], keep=with_)
+        out, bars = self.line_up([[0, 1.1, [[0.25, 2.0]]], [1, 3.3], [2, None], [3, 7.1]], keep=with_)
         _, own = run([silence(1), sung(2.0), silence(2)], 1, keep=without)
         np.testing.assert_allclose(bars, [1.1, 3.3, own[2], 7.1], atol=0.002)
+        self.assertIn([1.8, 0, 0.5], with_["points"])  # the chord inside the bar, 0.2 s early as the bar lines
         self.assertTrue(with_["check"]["given_bars"])
         self.assertNotIn("given_bars", without["check"])
         self.assertNotIn("listen: the given", out)
@@ -1038,3 +1044,38 @@ class GivenBars(unittest.TestCase):
                 self.assertIn("--bars: ", r.stderr)
                 self.assertIn("bar", r.stderr)
                 self.assertFalse(os.path.exists(os.path.join(d, "out", "timing.json")))
+
+
+class Loudness(unittest.TestCase):
+    """audio.mp3 is written at one loudness, whatever the concert's (eeron-omat-taskit#358)."""
+
+    def cut(self, y):
+        with tempfile.TemporaryDirectory() as d:
+            soundfile.write(wav := os.path.join(d, "c.wav"), y, SR)
+            mp3 = os.path.join(d, "a.mp3")
+            before = align.read_cut(wav, 0, len(y) / SR, mp3)
+            align.even_loudness(wav, 0, len(y) / SR, mp3)
+            said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", mp3, "-af", "ebur128=peak=true", "-f", "null", "-"],
+                                  capture_output=True, text=True).stderr.rpartition("Summary:")[2]
+            after = align.librosa.load(mp3, sr=SR)[0]
+        return before, after, *(float(said.split(x)[1].split()[0]) for x in ("I:", "Peak:"))
+
+    def test_a_loud_and_a_quiet_concert_come_out_alike_and_quiet_singing_stays_quiet(self):
+        for loud in (0.02, 0.5):
+            with self.subTest(loud=loud):
+                before, after, level, _ = self.cut(np.concatenate([sung(2.0, loud), sung(2.0, loud / 4)]))
+                self.assertAlmostEqual(level, align.LOUDNESS, delta=0.3)
+                self.assertEqual(len(before), len(after))
+                half = lambda y: np.std(y[:len(y) // 2]) / np.std(y[len(y) // 2:])
+                self.assertAlmostEqual(half(after) / half(before), 1, delta=0.02)
+
+    def test_a_clap_is_held_under_the_peak(self):
+        y = sung(2.0, 0.1)
+        y[SR:SR + 200] = 0.9 * np.hanning(200) * np.sin(np.arange(200))
+        *_, level, peak = self.cut(y)
+        self.assertLess(peak, 0)
+        self.assertAlmostEqual(level, align.LOUDNESS, delta=1)
+
+    def test_a_silent_cut_is_left_alone(self):
+        before, after, *_ = self.cut(np.zeros(3 * SR))
+        np.testing.assert_array_equal(before, after)

@@ -47,9 +47,9 @@ def test_two_songs_are_found_with_their_bars_from_midi_files_alone(concert, caps
     assert sorted(os.listdir(concert / "out/songs/01-one")) == ["bars.json"] * (not ears) + ["score.mid", "timing.json"]  # what align.py reads
     assert ("given" in two) == ("--bars" in said[3]) == cut["check"].get("given_bars", False) == (not ears)
     if not ears:  # the written bar lines are the given ones, 0.2 s early
-        given = [t for _, t in two["given"]["bars"]]; assert all(abs(t - 26 - 3 * i) < .15 for i, t in enumerate(given)) and abs(two["given"]["end"] - 44) < .3
+        given = [b[1] for b in two["given"]["bars"]]; assert all(abs(t - 26 - 3 * i) < .15 for i, t in enumerate(given)) and abs(two["given"]["end"] - 44) < .3
         start = float(shlex.split(said[3])[shlex.split(said[3]).index("--start") + 1])
-        assert [p[0] + start + .2 for p in cut["points"] if p[2] == 0.0] == pytest.approx(given, abs=.1)  # the first one waits for the silence before it to end
+        assert [p[0] + start + .2 for p in cut["points"] if p[2] == 0.0] == pytest.approx(given, abs=.1)
 
 
 def test_a_folder_keeps_its_own_bars_and_a_missing_score_stops_the_run(tmp_path):
