@@ -183,32 +183,38 @@ def fine(folder, row, y, weights=EAR):
     each later chord starts, and where the score comes to a chord's end and waits (PAUSE). The bars nobody sings before the first
     note and after the last keep place.py's times. A bar place.py stepped over (at most GAP on) is laid between its neighbours
     where the notes heard from the bar before the step to the end of the one after it fit better with it than without it
-    (eeron-omat-taskit#445), and its own chords fit the sound better than nothing sung: place.py may miss a short bar, but a
-    choir may skip one too, as an intro or a bar with no notes."""
+    (eeron-omat-taskit#445), and its own chords fit the sound better than nothing sung; each bar of a step of two is judged
+    on its own, so one sung and one skipped keeps the sung one: place.py may miss a short bar, but a choir may skip one too,
+    as an intro or a bar with no notes."""
     steps = [k for k, (b, c) in enumerate(zip(row["bars"], row["bars"][1:])) if 1 < c[2] - b[2] <= GAP]
     if not steps: return settle(folder, row, y, weights, ())[:2]
     def tried(fill):
         try: return settle(folder, row, y, weights, fill)
         except NoRoom: return None
-    ends = [b[0] for b in row["bars"][1:]] + [row["end"]]; laid, skipped = tried(steps), tried(())
+    gaps = {k: range(row["bars"][k][2] + 1, row["bars"][k + 1][2]) for k in steps}; every = [x for k in steps for x in gaps[k]]
+    ends = [b[0] for b in row["bars"][1:]] + [row["end"]]; laid, skipped = tried(every), tried(())
     if not laid or not skipped:  # only one of them could be timed: that one
         if not (laid or skipped): raise NoRoom
         return (laid or skipped)[:2]
-    # better, not as good: where no note is heard (before the first sung bar, after the last) the bar is left out
-    keep = [k for k in steps if laid[3](k) > 0 and laid[2](row["bars"][k][0], ends[k + 1]) > skipped[2](row["bars"][k][0], ends[k + 1])]
-    mixed = keep and keep != steps and tried(keep)
-    return (laid if keep == steps else mixed or skipped)[:2]
+    window = lambda got, k: got[2](row["bars"][k][0], ends[k + 1])
+
+    def kept(got, fill):  # the bars of fill whose step fits better with them, each beating silence on its own frames
+        return [x for k in steps for x in gaps[k] if x in fill and window(got, k) > window(skipped, k)
+                and all(got[3](z) > 0 for z in gaps[k] if z in fill)]
+    keep = kept(laid, every)  # better, not as good: where no note is heard the bar is left out
+    part = sorted(set(keep) | {x for x in every if laid[3](x) > 0})  # a step that failed with all its bars, tried with its sung ones only
+    if part != keep and (some := tried(part)): laid, every, keep = some, part, kept(some, part)
+    return (laid if keep == every else keep and tried(keep) or skipped)[:2]
 
 
 def settle(folder, row, y, weights, fill):
-    """fine() with the bars stepped over after the row's bars fill (their indexes) laid between their neighbours, and the rest
-    left out; how well the notes heard fit the layout, a frame on average, between two seconds (a frame no chord is on as
-    "nothing sung", so both layouts are scored on the same frames); and, for a step laid, how much better its own chords
+    """fine() with the places in fill (bars place.py stepped over) laid between their neighbours, and the rest left out;
+    how well the notes heard fit the layout, a frame on average, between two seconds (a frame no chord is on as "nothing sung", so both layouts are scored on the same frames); and, for a place laid, how much better its own chords
     fit the frames they are on than nothing sung (-inf: none of them is placed on a frame)."""
     at, nums, _ = notes_of(folder); B = []; fits = lambda s0, s1: -np.inf; own = lambda k: -np.inf; laid = {}
     for k, ((s, _, i), (e, _, j)) in enumerate(zip(row["bars"], row["bars"][1:] + [[row["end"], None, None]])):
-        run = range(i, j) if k in fill else [i]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
-        laid[k] = range(len(B) + 1, len(B) + len(run)); B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
+        run = [i] + [x for x in range(i + 1, j or i) if x in fill]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
+        laid.update({x: len(B) + n for n, x in enumerate(run[1:], 1)}); B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
     lines = np.array([s for s, _ in B] + [row["end"]], float); order = [i for _, i in B]; inner = [[] for _ in order]
     on, _, _, bar, _ = chords(folder, order); sung = bar[on.any(1)]  # the bars whose notes can be listened for: not one with only a grace note
     if len(sung):
@@ -232,8 +238,8 @@ def settle(folder, row, y, weights, fill):
             f0, f1 = (int(np.clip(round((s - cut) * FPS), 0, len(each))) for s in (s0, s1))
             return float(each[f0:f1].mean()) if f1 > f0 else -np.inf
 
-        def own(k):  # a laid step's own chords against nothing sung, on their frames
-            on = [(m, u, v) for m, (u, v) in enumerate(zip(frames, frames[1:])) if bar[m] + a in laid.get(k, ()) and v > u]
+        def own(x):  # a laid place's own chords against nothing sung, on their frames
+            on = [(m, u, v) for m, (u, v) in enumerate(zip(frames, frames[1:])) if bar[m] + a == laid.get(x) and v > u]
             return float(np.mean(np.concatenate([fit[m, u:v] - rest[u:v] for m, u, v in on]))) if on else -np.inf
         for m, (k, f, sec) in enumerate(zip(bar + a, into, secs)):
             done_at = t[m] + sec * p[m]

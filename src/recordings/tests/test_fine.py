@@ -113,6 +113,13 @@ def test_a_bar_stepped_over_after_the_last_sung_chord_is_left_out(song, choir):
     assert sang(song, choir, bars, [0, 1, 2, 3, 4, 5, 7]) == [0, 1, 2, 3, 4, 5, 7]
 
 
+def test_of_two_bars_stepped_over_only_the_one_sung_is_laid(song, choir):
+    lines = [10.0, 12.0, 14.0, 16.0, 16.0, 18.0, 20.0, 22.0, 24.0]  # by place: place.py goes from bar 2 to bar 5
+    for sung in (3, 4):  # the choir sings bar 3 and skips bar 4, then the other way round
+        bars = {0: (10, 12), 1: (12, 14), 2: (14, 16), sung: (16, 18), 5: (18, 20), 6: (20, 22)}
+        assert sang(song, choir, bars, [0, 1, 2, 5, 6, 7], lines) == [0, 1, 2, sung, 5, 6, 7]
+
+
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
     lines = [10.0, 12.0, 14.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0]; notes = tune(lines); notes[2] = (TUNE[2], 14.0, 16.0)  # a second of silence after bar 3
     silent = choir(notes); silent[int(16.05 * ear.SR):int(16.95 * ear.SR)] = 1e-4
