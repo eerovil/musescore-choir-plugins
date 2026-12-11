@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -74,6 +75,9 @@ class FakeCloudflare:
                                 [c[:1] for c in choirs if c[3:] == (1,)])
         self.calls = []
         self.fail_on = fail_on
+        # the live app's threads share this one connection: a query's savepoint must not
+        # interleave with another's
+        self.lock = threading.RLock()
 
     def __call__(self, request, timeout=None):
         url = urllib.parse.urlparse(request.full_url)
@@ -113,23 +117,27 @@ class FakeCloudflare:
                 "result_info": {"is_truncated": more, "cursor": str(start + 2) if more else ""},
             }).encode())
         if path == "/d1/database/db1/query" and method == "POST":
-            body = json.loads(request.data)
-            # a batch is one transaction, as D1's is: all of it or none, and only it
-            self.db.execute("SAVEPOINT query")
-            try:
-                rows = [self.db.execute(q["sql"], q["params"]).fetchall()
-                        for q in body.get("batch") or [body]][-1]
-                self.db.execute("RELEASE query")
-            except sqlite3.OperationalError as exc:
-                self.db.execute("ROLLBACK TO query")
-                self.db.execute("RELEASE query")
-                raise urllib.error.HTTPError(
-                    request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
-                        {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))
-            self.db.commit()
-            return _Reply(json.dumps({"success": True,
-                                      "result": [{"results": rows}]}).encode())
+            with self.lock:
+                return self._query(request)
         raise AssertionError(f"unexpected call {method} {path}")
+
+    def _query(self, request):
+        body = json.loads(request.data)
+        # a batch is one transaction, as D1's is: all of it or none, and only it
+        self.db.execute("SAVEPOINT query")
+        try:
+            rows = [self.db.execute(q["sql"], q["params"]).fetchall()
+                    for q in body.get("batch") or [body]][-1]
+            self.db.execute("RELEASE query")
+        except sqlite3.OperationalError as exc:
+            self.db.execute("ROLLBACK TO query")
+            self.db.execute("RELEASE query")
+            raise urllib.error.HTTPError(
+                request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
+                    {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))
+        self.db.commit()
+        return _Reply(json.dumps({"success": True,
+                                  "result": [{"results": rows}]}).encode())
 
     def listed(self, choir):
         return self.db.execute("SELECT slug, title, prefix, parts FROM songs "
