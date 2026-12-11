@@ -49,13 +49,17 @@ before Eero has listened to it:
   worse fit, so a cut by hand leaves it out. The list is for the key of the whole song: a choir that
   starts in the lowest listed key and sinks is still followed below it.
 - `--bars <file>` writes the bar times in the file, not the line-up's own. `find.py` makes the file (`fine.py`'s times):
-  `{"form", "verses", "bars": [[bar number, second of --concert or null], ...], "end"}`, every bar in the order sung, the
-  bar numbers counted from 0. The line-up runs as without it and gives the cost, the key and the `ASK:` lines. `null` keeps
-  the line-up's own bar line. The beats follow their bar; the stops stay where they are heard, and a bar line that falls
-  into one goes to its end when the bar starts with singing. `listen: the given times are over 1 s from the line-up's own`
+  `{"form", "verses", "bars": [[bar number, second of --concert or null, inner times], ...], "end"}`, every bar in the order
+  sung, the bar numbers counted from 0. The inner times may be left out: `[[share of the bar's score time, second], ...]`, where
+  each later chord starts and where the score waits on a held chord or a silence. The line-up runs as without it and gives
+  the cost, the key and the `ASK:` lines. `null` keeps the line-up's own bar line,
+  or lays it between the given ones round it when it does not fit there. The beats run evenly between a bar's
+  times; the stops the line-up hears are not added. `listen: the given times are over 1 s from the line-up's own`
   is no `ASK:`: in free recordings with known bar times the given ones were the nearer ones more often. It stops with
-  a line that starts with `--bars:`, and writes no `timing.json`, when the file is for another sung order, a time is
-  outside the cut, or the times do not rise.
+  a line that starts with `--bars:`, and writes no `timing.json`, when the file is for another sung order, a bar's time is
+  outside the cut, or the times do not rise. Inner times past the cut's end are dropped.
+- `audio.mp3` is brought to -20 LUFS (the loudness every recording on the site has) with one gain for the whole cut. A
+  limiter is used only when the loudest peak would pass -0.5 dB. The line-up hears the sound as it was recorded.
 - `--no-audio` writes `timing.json` only, for a try nobody listens to: `audio.mp3` is made in a
   temporary folder and removed, and `check.wav` is not made. `timing.json` is the same byte for
   byte as without it.

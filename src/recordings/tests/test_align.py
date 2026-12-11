@@ -959,6 +959,7 @@ class GivenBars(unittest.TestCase):
         self.assertEqual(self.given([[0, 101.0, [[0.5, 102.5]]], [1, None], [2, 105.0, []], [3, 107.0]], end=109.0, start=100.0),
                          ([1.0, None, 5.0, 7.0], [[[0.5, 2.5]], [], [], []], 9.0))
         self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[2], 12.0)  # never past the cut
+        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0, [[0.5, 11.0], [0.7, 12.5]]]], end=14.0)[1:], ([[], [], [], [[0.5, 11.0]]], 12.0))
 
     def test_times_for_another_run_or_out_of_order_are_refused(self):
         good = [[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]]
@@ -997,11 +998,15 @@ class GivenBars(unittest.TestCase):
         out = align.onto_bars([1.0, 2.0, 3.0], [0.0, 1.0, 2.0, 3.0], [(0, 3.0), (1, 0.0), (1, 1.0)], [1], [2.5], [[]], 4.5)
         self.assertEqual(out, [(1.5, 0, 3.0), (2.5, 1, 0.0), (3.5, 1, 1.0)])
 
-    def test_its_own_line_past_the_next_given_one_is_refused(self):
-        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a start cut off: bar 1 is left empty, and bar 2 comes before it
-            self.onto([None, 0.5, 4.0, 6.0], times=(1, 1.5, 2, 3, 4, 5, 6, 7))
-        with self.assertRaisesRegex(align.Unfit, "bar 2 "):
-            self.onto([0.0, None, 1.5, 6.0])
+    def test_its_own_lines_that_do_not_fit_are_laid_between_the_given_ones(self):
+        bars = lambda *a, **k: [t for t, _, beat in self.onto(*a, **k) if beat == 0]
+        own = (1, 1.5, 2, 3, 4, 5, 6, 7)
+        self.assertEqual(bars([None, 0.5, 4.0, 6.0], times=own), [0, 0.5, 4, 6])  # a start cut off: bar 1's own line is after bar 2
+        self.assertEqual(bars([None, None, 1.5, 6.0], times=own), [0, 0.75, 1.5, 6])
+        self.assertEqual(bars([0.0, None, 1.5, 6.0]), [0, 0.75, 1.5, 6])
+        self.assertEqual(bars([0.0, None, 4.0, 6.0], [[[0.5, 3.0]], [], [], []]), [0, 3 + 1 / 3, 4, 6])  # after the chord before it
+        self.assertEqual(bars([0.0, 2.0, 6.5, None]), [0, 2, 6.5, 7.25])
+        self.assertEqual(bars([0.0, 2.0, 4.5, None]), [0, 2, 4.5, 6])  # it fits: kept
         with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a chord past the next bar's own line
             self.onto([0.0, None, 4.0, 6.0], [[[0.5, 2.5]], [], [], []])
 

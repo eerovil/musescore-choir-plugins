@@ -888,7 +888,7 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
                duration: float) -> tuple[list[float | None], list[list[list[float]]], float]:
     """--bars' file as seconds into the cut: each bar line (None: keep the line-up's), each bar's inner times
     as [share of the bar's score time, second], and the end. Unfit unless it is for this sung order, bar by
-    bar, with times that rise inside the cut."""
+    bar, with times that rise inside the cut. The end stops at the cut's, and inner times past it are dropped."""
     with open(path) as f:
         g = json.load(f)
     if (g["form"], g["verses"]) != (form, verses) or [b[0] for b in g["bars"]] != ids:
@@ -898,7 +898,7 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
     last = None
     for m, t, *more in g["bars"]:
         lines.append(None if t is None else t - start)
-        inner.append([[x, s - start] for x, s in more[0]] if more and t is not None else [])
+        inner.append([[x, s - start] for x, s in more[0] if s - start < duration] if more and t is not None else [])
         if t is None:
             continue
         if not 0 <= lines[-1] < duration:
@@ -916,12 +916,32 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
     return lines, inner, end
 
 
+def own_lines(own: list[float], score: list[float], lines: list[float | None], inner: list[list[list[float]]],
+              end: float) -> list[float]:
+    """Every bar line: the given ones, and the line-up's own for the rest. A run of own ones that does not fit between
+    the given times round it is laid there by the score instead. score: the lines' score times and the song's end."""
+    new, k = [*lines, end], 0
+    while k < len(lines):
+        if lines[k] is not None:
+            k += 1
+            continue
+        z = next(i for i in range(k, len(new)) if new[i] is not None)
+        share, low = ([0.0, new[k - 1]], *inner[k - 1])[-1] if k else (0.0, 0.0)
+        at = score[k - 1] + share * (score[k] - score[k - 1]) if k else score[0]
+        run = own[k:z]
+        if any(y <= x for x, y in zip([low, *run] if k else run, [*run, new[z]] if k else [*run[1:], new[z]])):
+            run = [float(np.interp(s, [at, score[z]], [low, new[z]])) for s in score[k:z]]
+        new[k:z] = run
+        k = z
+    return new
+
+
 def onto_bars(times: list[float], score: list[float], marks: list[tuple[int, float]], starts: list[int],
               lines: list[float | None], inner: list[list[list[float]]], end: float) -> list[tuple[float, int, float]]:
-    """The points (second, bar, beat) with each bar line (starts: its point) on the given one (None: its own),
+    """The points (second, bar, beat) with each bar line (starts: its point) on the given one (None: see own_lines),
     the inner times between, and the last bar ending at end. times, marks: the line-up's points. score: their
     score times, and the song's end. Unfit when a bar would end before it starts."""
-    new = [times[i] if g is None else g for i, g in zip(starts, lines)] + [end]
+    new = own_lines([times[i] for i in starts], [score[i] for i in (*starts, -1)], lines, inner, end)
     out = [(max(0.0, new[0] - (times[starts[0]] - t)), *mark)  # a pickup's beats before the first bar line
            for t, mark in zip(times[:starts[0]], marks)]
     for k, (i, j) in enumerate(zip(starts, [*starts[1:], len(times)])):

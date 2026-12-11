@@ -39,8 +39,8 @@ has every bar's time, under `given` to about a tenth of a second. A cost of 0.48
 
 ## 2. Cut the song out and check it
 
-`align.py` cuts the song out, lines it up in its own way as a check, and writes step 1's bar times (`--bars`) with
-the stops it hears. Run the command step 1 printed for the song:
+`align.py` cuts the song out, lines it up in its own way as a check, and writes step 1's times (`--bars`): the bar
+lines, and inside each bar where the choir changes chord or waits. The sound is brought to -20 LUFS, so every recording plays equally loud. Run the command step 1 printed for the song:
 
 ```bash
 $PY src/recordings/align.py --concert $CONCERT/concert.m4a --start 25.0 --end 45.3 --form 1-6 \
