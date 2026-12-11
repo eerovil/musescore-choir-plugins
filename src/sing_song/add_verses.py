@@ -40,6 +40,7 @@ import time
 import unicodedata
 
 from src.score_export import compare, verses
+from src.recordings import private
 from src.sing_song import language_check, main as sing_song, progress
 from src.sing_song import places as song_places
 from src.sing_song import reline
@@ -517,9 +518,7 @@ def run(a, run_record):
     if a.remote_only and not (os.environ.get("REMOTE_RUNNER") or "").strip():
         sys.exit("--remote-only needs REMOTE_RUNNER in .env")
     out = os.path.abspath(a.out or f"/var/tmp/verses-{a.slug}")
-    if reline.in_repository(out):
-        sys.exit("--out is inside this repository, which is public: give a folder outside it")
-    os.makedirs(out, exist_ok=True)
+    private.private_folder(out)    # outside every copy of this public repository, its owner's only
     client = sing_song.site_client()
     if not a.dry_run:
         switch.settle(client, os.path.join(progress.state_dir(a.slug), "switches"), a.slug, keep_records, log)

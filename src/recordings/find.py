@@ -65,8 +65,8 @@ def main(argv=None):
                     help="the weight file to listen with (default: choir.pth, trained on a male choir; the bars are then placed with choir-bars.pth); "
                          "'rules' listens without a network")
     a = ap.parse_args(argv)
-    if (os.path.realpath(a.out) + os.sep).startswith(os.path.dirname(os.path.dirname(HERE)) + os.sep):
-        sys.exit("--out is inside this repository, which is public: give a folder outside it")
+    import private
+    private.refuse_public(a.out, *(os.path.join(a.out, n) for n in ("places.json", "songs")))
     places = os.path.join(a.out, "places.json")
     if os.path.exists(places): os.remove(places)  # an earlier run's: if this one fails, its places would stand beside new scores
     for f in [a.recording] + [a.ear] * (a.ear != "rules"):

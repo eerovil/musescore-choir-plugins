@@ -1020,9 +1020,10 @@ def main() -> None:
         ap.error("--verses must be 1 or more")
     if a.form is not None and a.verses != 1:
         ap.error("--form gives the whole order: use it with --verses 1")
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    if (os.path.realpath(a.out) + os.sep).startswith(repo + os.sep):
-        ap.error("--out is inside this repository, which is public: give a folder outside it")
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import private
+    # the choir's files never go in a copy of this public repository: the folder and each file, through links
+    private.refuse_public(a.out, *(os.path.join(a.out, name) for name in ("audio.mp3", "timing.json", "check.wav")))
     os.makedirs(a.out, exist_ok=True)
     # The input must not be one of the files cleared or written below (#532 review): --out the folder
     # of the cut being lined up would delete or overwrite it.

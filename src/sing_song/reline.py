@@ -19,6 +19,7 @@ import shutil
 import subprocess
 from typing import Dict, List, Optional, Sequence
 
+from src.recordings import private
 from src.song_app import publish, switch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,10 +31,7 @@ FILES = ("audio.mp3", "timing.json")
 TYPES = {"audio.mp3": "audio/mpeg", "timing.json": "application/json"}
 
 
-def in_repository(path: str) -> bool:
-    """Whether `path` (followed through links) is in this repository, which is public: the
-    recordings and scores are the choir's and go outside it (docs/guide/recording-line-up.md)."""
-    return (os.path.realpath(path) + os.sep).startswith(os.path.realpath(ROOT) + os.sep)
+in_repository = private.in_repository     # the choir's files never go in a copy of this public repository
 
 
 def sha_file(path: str) -> Optional[str]:
@@ -114,7 +112,7 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     """Line one recording (a row of switch.read_recordings) up with the new bundle (a folder with its
     score.mid and timing.json). `made_from` names the frozen score and settings, `form` is a sung
     order given by hand. Gives {key, folder, asks, timing}: asks are the ASK: lines; raises Failed."""
-    if in_repository(out):
+    if in_repository(os.path.join(out, "lineups")):
         raise Failed(f"{out} is inside this repository, which is public: line-ups go outside it")
     audio = client.get(recording["prefix"] + "audio.mp3")
     old = json.loads(client.get(recording["prefix"] + "timing.json"))
@@ -129,6 +127,9 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     key = sha(json.dumps([switch.cut(recording), sha(audio), made_from, sha(midi), sha(score_timing),
                           form, keys, sung, tools()], sort_keys=True).encode())[:16]
     folder = os.path.join(out, "lineups", recording["choir"], recording["id"], key)
+    if in_repository(folder):    # checked where it is written: a link under --out may lead into a copy
+        raise Failed(f"{folder} is inside this repository, which is public: line-ups go outside it")
+    private.private_folder(os.path.join(out, "lineups"))       # the choir's audio: its owner's eyes only
     done = os.path.join(folder, "done.json")
     if os.path.isfile(done):
         with open(done, encoding="utf-8") as f:

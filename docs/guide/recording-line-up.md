@@ -4,7 +4,7 @@ Part of this repository's agent guide; the index is [CLAUDE.md](../../CLAUDE.md)
 `scripts/recordings/README.md` (eerovil/eeron-omat-taskit#425). The steps from a recording to the site are in
 [docs/recording-to-score.md](../recording-to-score.md); this is `src/recordings/align.py` in detail.
 
-Every recording, cut and timing file is the choir's data. Keep them outside this repository. The site plays a
+Every recording, cut and timing file is the choir's data. Keep them outside this repository. `src/recordings/private.py` holds the tools to that: find.py, align.py and `add_verses.py --new-bars` refuse a file or folder that resolves, through links, into this checkout, the main checkout or any worktree git lists, and keep their line-ups readable by their owner only (#532). The site plays a
 recording as one more sound (Säädöt › Ääni), never on its open list (eerovil/eeron-omat-taskit#344). "Eero" below is the site's owner, who decides about its recordings.
 
 ## Cut and line up

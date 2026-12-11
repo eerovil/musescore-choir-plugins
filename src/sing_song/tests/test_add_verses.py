@@ -530,6 +530,20 @@ def test_line_ups_never_go_inside_this_public_repository(bars, form):
         reline.line_up(None, {}, "", "", os.path.join(linked, "x"))
 
 
+def test_a_link_under_out_into_a_copy_is_refused_before_anything_is_written(bars):
+    os.makedirs(bars.out)
+    os.symlink(reline.ROOT, os.path.join(bars.out, "lineups"))
+    assert "inside this repository" in str(bars.stops("--new-bars"))
+    assert bars.tools.calls == [] and not os.path.exists(os.path.join(reline.ROOT, "jm"))
+
+
+def test_the_runs_folder_is_its_owners_only(bars):
+    import stat
+    bars.run("--new-bars", "--dry-run")
+    for folder in (bars.out, os.path.join(bars.out, "lineups")):
+        assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+
+
 def test_back_after_new_bars_with_no_recordings_stops_on_one_published_since(bars):
     bars.site.db.execute("DELETE FROM recordings")
     bars.site.db.commit()

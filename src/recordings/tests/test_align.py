@@ -468,6 +468,12 @@ class EndToEnd(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("inside this repository", r.stderr)
         self.assertFalse(os.path.exists(inside))
+        with tempfile.TemporaryDirectory() as d:     # a file under a safe-looking --out that leads into it
+            os.symlink(os.path.join(HERE, "align.py"), os.path.join(d, "audio.mp3"))
+            r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--published-cut",
+                                "--song", "x", "--song-prefix", "x", "--out", d], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("inside this repository", r.stderr)
 
     def test_verses_must_be_one_or_more(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--start", "0",
@@ -863,7 +869,7 @@ class Keys(unittest.TestCase):
 
     def test_command_line(self):
         with mock.patch.object(sys, "argv", ["align.py", "--concert", "c", "--start", "0", "--end", "1",
-                                             "--song", "s", "--song-prefix", "p", "--out", "o",
+                                             "--song", "s", "--song-prefix", "p", "--out", os.path.join(tempfile.gettempdir(), "o"),
                                              "--keys=-3,-2,-1,0,1,2,3"]), \
                 mock.patch.object(os, "makedirs", side_effect=SystemExit("parsed")):
             with self.assertRaises(SystemExit) as stop:
@@ -905,7 +911,7 @@ class NoAudio(unittest.TestCase):
 
     def test_command_line(self):
         with mock.patch.object(sys, "argv", ["align.py", "--concert", "c", "--start", "0", "--end", "1",
-                                             "--song", "s", "--song-prefix", "p", "--out", "o", "--no-audio"]), \
+                                             "--song", "s", "--song-prefix", "p", "--out", os.path.join(tempfile.gettempdir(), "o"), "--no-audio"]), \
                 mock.patch.object(os, "makedirs", side_effect=SystemExit("parsed")):
             with self.assertRaises(SystemExit) as stop:
                 align.main()
