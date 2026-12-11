@@ -26,7 +26,9 @@ site's Worker prunes them hourly (eerovil/stemmanauhat-cf#184), keeping per song
 the live version, the newest complete earlier one as a fallback, every version a
 concert recording (`recordings.song_prefix`) was lined up with, and anything
 uploaded in the last 7 days. Only a publish refused because the site has a sung
-version, or because the lists changed while it uploaded, deletes its own uploads.
+version (`SungOnSite`) deletes its own uploads; one refused because the lists changed
+while it uploaded (`PublishedMeanwhile`) leaves them for the prune, since its write may
+have landed with its answer lost.
 
 A song's row and its recordings name the version together: a recording is listed
 only while its `song_prefix` is the song's `prefix`. A publish moves only the row,

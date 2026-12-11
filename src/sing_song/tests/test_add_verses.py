@@ -2,6 +2,7 @@
 singer are stood in for; the site is publish's own fake, with D1 as a real SQLite."""
 import json
 import os
+import unicodedata
 
 import pytest
 
@@ -300,3 +301,34 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
     parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}, {"name": "Solo", "voice": "REMY"}]
     # a Solo with no clef to go by would stop the run, but the site names its voice
     assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_a_file_of_someone_elses_under_out_input_is_kept(world, args):
+    keep = os.path.join(world.out, "input", "keep")
+    os.makedirs(os.path.dirname(keep))
+    with open(keep, "w") as f:
+        f.write("mine")
+    world.run(*args)
+    with open(keep) as f:
+        assert f.read() == "mine"
+
+
+def test_an_earlier_runs_copy_of_a_setting_the_song_no_longer_has_is_taken_away(world):
+    stale = os.path.join(world.out, "input", add_verses.song_places.FILE)
+    os.makedirs(os.path.dirname(stale))
+    with open(stale, "w") as f:
+        f.write("{}")
+    world.run("--dry-run")
+    assert not os.path.exists(stale)
+
+
+def test_a_cleaned_score_saved_with_a_decomposed_name_is_found(world):
+    name = unicodedata.normalize("NFC", "kevät.mscx")
+    world.cleaned.rename(world.cleaned.with_name(name))
+    path = world.cleaned.parent / ".song.json"
+    data = json.loads(path.read_text())
+    data["cleaned"] = unicodedata.normalize("NFD", name)
+    path.write_text(json.dumps(data))
+    world.run()
+    assert world.site.prefixes()["jm"] != OLD

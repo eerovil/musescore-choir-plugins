@@ -32,6 +32,7 @@ import shutil
 import signal
 import sys
 import time
+import unicodedata
 
 from src.score_export import compare, verses
 from src.sing_song import language_check, main as sing_song, progress
@@ -76,15 +77,24 @@ def on_site(client, row):
 # ---------------------------------------------------------------------------
 # What the run is made from
 # ---------------------------------------------------------------------------
+INPUT = ("cleaned.mscx", language_check.FILE, song_places.FILE)
+
+
 def freeze(slug, folder):
-    """Copy what the new version is made from into `folder`: (cleaned score, settings)."""
-    shutil.rmtree(folder, ignore_errors=True)
-    os.makedirs(folder)
+    """Copy what the new version is made from into `folder`: (cleaned score, settings).
+    An earlier run's copies are taken away by name and nothing else is: --out may be a folder
+    with other things in it, as in sing_song.clear_bundle."""
+    os.makedirs(folder, exist_ok=True)
+    for name in os.listdir(folder):
+        if name in INPUT or (name.startswith("choir-words-") and name.endswith(".json")):
+            os.remove(os.path.join(folder, name))
     with state.song_lock(slug):
         song = state.load(slug)
         if song is None:
             sys.exit(f"no song {slug!r} under songs/")
         source = song.cleaned_path()
+        if source and not os.path.exists(source):
+            source = unicodedata.normalize("NFC", source)   # .song.json may spell it NFD
         if not source or not os.path.exists(source):
             sys.exit(f"{slug} has no cleaned score")
         cleaned = os.path.join(folder, "cleaned.mscx")

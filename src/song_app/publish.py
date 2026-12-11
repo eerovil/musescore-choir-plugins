@@ -923,7 +923,8 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
 
     `lists` is what ``site_lists`` said when the caller's job began, before it built or
     sang anything. The row is written only while the site still says the same; otherwise
-    this publish's uploads are taken away and ``PublishedMeanwhile`` is raised (#530).
+    ``PublishedMeanwhile`` is raised (#530) and this publish's uploads are left for the
+    site's prune (eerovil/stemmanauhat-cf#184): the write's answer may have been lost.
     It is changed in place to what this publish leaves, for the caller's next list.
     Without it the lists are read here.
     """
