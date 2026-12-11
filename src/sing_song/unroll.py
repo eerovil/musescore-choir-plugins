@@ -123,6 +123,7 @@ for m in staff.findall("Measure"):
             starts = len(el.findall("Spanner[@type='Slur']/next")); ends = len(el.findall("Spanner[@type='Slur']/prev"))
             for gi, g in enumerate(graces):  # the syllable on the first grace note, the rest held over
                 evs.append({"pitch": g, "a": pos, "b": pos, "at": pos, "verses": verses, "tie": False, "grace": True,
+                            "borrowed": bool(lyrics) and not own,
                             "melisma": (slur > 0 or (not lyrics and extender)) if gi == 0 else True, "tup": tup != 1.0})
                 verses = {}
             evs.append({"pitch": int(n.findtext("pitch")), "a": pos, "b": pos + d, "at": pos, "verses": verses,

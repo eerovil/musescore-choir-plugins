@@ -297,5 +297,6 @@ def test_the_singer_reads_a_copy_of_the_choirs_readings_taken_once(world, monkey
 
 def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monkeypatch):
     monkeypatch.setattr(sing_song, "part_clefs", lambda score, n: [None] * n)
-    parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}]
-    assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW]
+    parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}, {"name": "Solo", "voice": "REMY"}]
+    # a Solo with no clef to go by would stop the run, but the site names its voice
+    assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]

@@ -153,3 +153,6 @@ def test_a_lower_voice_sings_its_own_one_line_beside_words_it_borrows(tmp_path):
              "<voice>" + chord(60, (1, "muu")) + chord(62) + "</voice>")
     timing = {"points": [[0, 0, 0], [4, 0, 4]], "duration": 4, "measures": 1}
     assert [n[1] for n in unroll(tmp_path, score, timing, "low")] == ["muu", "b"]
+    grace = "<Chord><acciaccatura/><durationType>eighth</durationType><Note><pitch>61</pitch></Note></Chord>"
+    score = score.replace(chord(62), grace + chord(62))     # the borrowed word lands on a grace note
+    assert [n[1] for n in unroll(tmp_path, score, timing, "low")][:2] == ["muu", "b"]

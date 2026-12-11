@@ -150,8 +150,8 @@ def sung_by(parts, data, score):
         sys.exit(f"the site says a voice this singer does not have for {', '.join(unknown)}")
     if all(p.get("voice") for p in parts):
         return [sing_song.VOICES[p["voice"]] for p in parts]
-    given = sing_song.voices_for(parts, (None, {}), data.get("voicing"), sing_song.part_clefs(score, len(parts)))
-    voices = [sing_song.VOICES[p["voice"]] if p.get("voice") else v for p, v in zip(parts, given)]
+    known = {f"#{i}": p["voice"] for i, p in enumerate(parts, 1) if p.get("voice")}
+    voices = sing_song.voices_for(parts, (None, known), data.get("voicing"), sing_song.part_clefs(score, len(parts)))
     log("the site names no voice for " + ", ".join(f"{p['name']} (singing with {v[1]})"
                                                     for p, v in zip(parts, voices) if not p.get("voice")))
     return voices
