@@ -120,6 +120,15 @@ def test_of_two_bars_stepped_over_only_the_one_sung_is_laid(song, choir):
         assert sang(song, choir, bars, [0, 1, 2, 5, 6, 7], lines) == [0, 1, 2, sung, 5, 6, 7]
 
 
+def test_a_bar_stepped_over_in_a_repeat_is_laid_only_on_the_pass_it_is_sung(song, choir):
+    for first in (True, False):  # the choir sings bar 2 on the first pass and skips it on the second, then the other way round
+        passes = [[0, 1, 2, 3, 4], [0, 1, 3, 4]] if first else [[0, 1, 3, 4], [0, 1, 2, 3, 4]]; t = 10.0; sung = []; bars = []
+        for places in passes:
+            for k in places: sung.append((TUNE[k], t, t + 2)); bars.append([t, k, k]); t += 2
+        r = dict(slug="", key=0, start=10.0, end=t, form="1-5,1-5", bars=[b for b in bars if b[2] != 2])  # place.py steps over bar 2 on both
+        assert [b[2] for b in fine.fine(song, r, choir(sung), "W")[0]] == passes[0] + passes[1]
+
+
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
     lines = [10.0, 12.0, 14.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0]; notes = tune(lines); notes[2] = (TUNE[2], 14.0, 16.0)  # a second of silence after bar 3
     silent = choir(notes); silent[int(16.05 * ear.SR):int(16.95 * ear.SR)] = 1e-4
