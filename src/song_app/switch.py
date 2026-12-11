@@ -78,7 +78,7 @@ def cut(recording: Dict) -> Dict:
 
 def operation(kind: str, slug: str, fingerprint: str, rows: Dict[str, Dict], versions: Dict[str, Dict],
               recordings: Sequence[Dict], every_list: bool, records: Dict[str, Optional[Dict]],
-              previous: Dict[str, Optional[Dict]], cuts: Sequence[Dict] = ()) -> Dict:
+              previous: Dict[str, Optional[Dict]], cuts: Optional[Sequence[Dict]] = None) -> Dict:
     """What one switch will do. `records` are the local publish records to keep once it is live,
     `previous` the ones they replace, which the way back puts back. `cuts` are the recordings
     lined up again with the new bars (#532): {choir, id, old, new}, each side its {prefix,
@@ -87,7 +87,9 @@ def operation(kind: str, slug: str, fingerprint: str, rows: Dict[str, Dict], ver
             "at": time.time(), "every_list": every_list,
             "lists": {choir: {"old": rows[choir], "new": {k: v for k, v in versions[choir].items()
                                                           if k != "credits"}} for choir in rows},
-            "recordings": [cut(r) for r in recordings], "cuts": list(cuts), "records": records,
+            "recordings": [cut(r) for r in recordings], "records": records,
+            # a list switched with new cuts (add_verses --new-bars) says so, also with none to move
+            **({"cuts": list(cuts)} if cuts is not None else {}),
             "previous": previous}
 
 

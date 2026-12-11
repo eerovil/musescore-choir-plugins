@@ -437,6 +437,7 @@ class EndToEnd(unittest.TestCase):
             import librosa
             self.assertAlmostEqual(now["duration"], len(librosa.load(published, sr=SR)[0]) / SR, places=3)
             starts = lambda t: [p[0] for p in t["points"] if p[2] == 0.0]
+            self.assertTrue(starts(was) and len(starts(was)) == len(starts(now)), (starts(was), starts(now)))
             self.assertTrue(all(abs(a - b) < 0.05 for a, b in zip(starts(was), starts(now))), (starts(was), starts(now)))
             self.assertEqual(now["song_prefix"], "y")
             self.assertTrue(os.path.exists(os.path.join(again, "check.wav")))
@@ -446,6 +447,27 @@ class EndToEnd(unittest.TestCase):
                                       *(["--published-cut", *wrong] if wrong else []),
                                       "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True)
                 self.assertNotEqual(bad.returncode, 0)
+            # the cut's own folder as --out would delete or overwrite the input: refused, the file kept
+            with open(published, "rb") as f:
+                kept = f.read()
+            link = os.path.join(d, "link.mp3"); os.symlink(os.path.join(again, "audio.mp3"), link)
+            for concert, mode in ((os.path.join(again, "audio.mp3"), ["--published-cut"]),
+                                  (link, ["--published-cut", "--no-audio"]),
+                                  (os.path.join(again, "audio.mp3"), ["--start", "0", "--end", "3", "--no-audio"])):
+                bad = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", concert, *mode,
+                                      "--song", song, "--song-prefix", "y", "--out", again], capture_output=True, text=True)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn("--concert is a file align.py writes", bad.stderr)
+                with open(os.path.join(again, "audio.mp3"), "rb") as f:
+                    self.assertEqual(f.read(), kept)
+
+    def test_out_inside_this_repository_is_refused(self):
+        inside = os.path.join(os.path.dirname(os.path.dirname(HERE)), "align-out-test")
+        r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--published-cut",
+                            "--song", "x", "--song-prefix", "x", "--out", inside], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("inside this repository", r.stderr)
+        self.assertFalse(os.path.exists(inside))
 
     def test_verses_must_be_one_or_more(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--start", "0",

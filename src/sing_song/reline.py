@@ -30,6 +30,20 @@ FILES = ("audio.mp3", "timing.json")
 TYPES = {"audio.mp3": "audio/mpeg", "timing.json": "application/json"}
 
 
+def in_repository(path: str) -> bool:
+    """Whether `path` (followed through links) is in this repository, which is public: the
+    recordings and scores are the choir's and go outside it (docs/guide/recording-line-up.md)."""
+    return (os.path.realpath(path) + os.sep).startswith(os.path.realpath(ROOT) + os.sep)
+
+
+def sha_file(path: str) -> Optional[str]:
+    try:
+        with open(path, "rb") as f:
+            return sha(f.read())
+    except FileNotFoundError:
+        return None
+
+
 def tools() -> str:
     """What the line-up tools are: their code, models and this module's limits. Another version
     of any of them makes a line-up anew, so a yes is never to an older tool's result."""
@@ -100,6 +114,8 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     """Line one recording (a row of switch.read_recordings) up with the new bundle (a folder with its
     score.mid and timing.json). `made_from` names the frozen score and settings, `form` is a sung
     order given by hand. Gives {key, folder, asks, timing}: asks are the ASK: lines; raises Failed."""
+    if in_repository(out):
+        raise Failed(f"{out} is inside this repository, which is public: line-ups go outside it")
     audio = client.get(recording["prefix"] + "audio.mp3")
     old = json.loads(client.get(recording["prefix"] + "timing.json"))
     check = old.get("check") or {}
@@ -116,9 +132,15 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
     done = os.path.join(folder, "done.json")
     if os.path.isfile(done):
         with open(done, encoding="utf-8") as f:
-            return json.load(f)
+            kept = json.load(f)
+        cut = os.path.join(folder, "cut")
+        # reused only as it was listened to: the published audio, its timing and the check to hear
+        if (kept.get("audio") == sha(audio) == sha_file(os.path.join(cut, "audio.mp3"))
+                and kept.get("timing") == sha_file(os.path.join(cut, "timing.json"))
+                and os.path.isfile(os.path.join(cut, "check.wav"))):
+            return kept
     if os.path.isdir(folder):
-        shutil.rmtree(folder)          # an earlier try that did not finish
+        shutil.rmtree(folder)          # an earlier try that did not finish, or one changed since
     os.makedirs(os.path.join(folder, "song"))
     source = os.path.join(folder, "published.mp3")
     with open(source, "wb") as f:
@@ -162,7 +184,7 @@ def line_up(client, recording: Dict, bundle: str, made_from: str, out: str, form
         if f.read() != audio:
             raise Failed("align.py's audio.mp3 is not the published file")
     asks += [line for line in json.loads(timing)["check"]["said"] if str(line).startswith("ASK:")]
-    result = {"key": key, "folder": folder, "form": form, "asks": asks, "timing": sha(timing)}
+    result = {"key": key, "folder": folder, "form": form, "asks": asks, "timing": sha(timing), "audio": sha(audio)}
     with open(done + ".part", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False)
     os.replace(done + ".part", done)
@@ -178,9 +200,13 @@ def upload(client, recording: Dict, result: Dict, song_prefix: str, slug: str) -
         raw = f.read()
     if sha(raw) != result["timing"]:
         raise Failed(f"{cut}/timing.json is not the one lined up")
+    with open(os.path.join(cut, "audio.mp3"), "rb") as f:
+        audio = f.read()
+    if sha(audio) != result.get("audio"):
+        raise Failed(f"{cut}/audio.mp3 is not the one lined up")
     timing = json.loads(raw)
     timing["song_prefix"] = song_prefix
-    buffers = [open(os.path.join(cut, "audio.mp3"), "rb").read(), json.dumps(timing).encode()]
+    buffers = [audio, json.dumps(timing).encode()]
     content = content_of(buffers)
     prefix = f"recordings/{recording['choir']}/{slug}/{recording['id']}/{content}/"
     for name, data in zip(FILES, buffers):

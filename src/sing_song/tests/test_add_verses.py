@@ -518,6 +518,45 @@ def test_back_stops_when_the_old_cut_is_gone(bars):
     assert "has no audio.mp3 any more" in str(bars.stops("--back"))
 
 
+@pytest.mark.parametrize("form", [(), ("--form", "jm/kevat=1-5")])
+def test_line_ups_never_go_inside_this_public_repository(bars, form):
+    inside = os.path.join(reline.ROOT, "verses-out-test")
+    bars.out = inside
+    assert "inside this repository" in str(bars.stops("--new-bars", *form))
+    assert not os.path.exists(inside) and bars.tools.calls == []
+    linked = os.path.join(os.path.dirname(bars.cleaned), "link")
+    os.symlink(reline.ROOT, linked)                  # a link into it counts as inside
+    with pytest.raises(reline.Failed):
+        reline.line_up(None, {}, "", "", os.path.join(linked, "x"))
+
+
+def test_back_after_new_bars_with_no_recordings_stops_on_one_published_since(bars):
+    bars.site.db.execute("DELETE FROM recordings")
+    bars.site.db.commit()
+    bars.run("--new-bars")
+    bars.recording("syksy", OUT5, content="bb", song_prefix=bars.site.prefixes()["jm"])
+    assert "cannot go back" in str(bars.stops("--back"))
+    assert "cannot go back" in str(bars.stops("--back", "--asked"))
+
+
+def test_a_kept_line_up_whose_audio_changed_is_made_again_and_never_uploaded(bars):
+    bars.tools.asks = ["ASK: bar 4 got over three times its share"]
+    assert bars.stops("--new-bars") == add_verses.EXIT_ASK
+    done, = [os.path.join(d, "done.json") for d, _, files in os.walk(bars.out) if "done.json" in files]
+    kept = json.load(open(done))
+    cut = os.path.join(kept["folder"], "cut", "audio.mp3")
+    with open(cut, "wb") as f:
+        f.write(b"cut short")
+    with pytest.raises(reline.Failed, match="audio.mp3 is not the one lined up"):
+        reline.upload(None, {"choir": "jm", "id": "kevat"}, kept, "songs/x/", "laulu")
+    calls = len(bars.tools.calls)
+    bars.tools.asks = []
+    bars.run("--new-bars", "--asked")
+    assert len(bars.tools.calls) > calls                              # lined up again, not reused
+    prefix, = bars.site.db.execute("SELECT prefix FROM recordings WHERE id = 'kevat'").fetchone()
+    assert bars.site.objects[prefix + "audio.mp3"] == b"the concert"
+
+
 def test_form_needs_new_bars_and_its_shape(world):
     for args in (["--form", "jm/kevat=1-5"], ["--new-bars", "--form", "kevat=1-5"]):
         with pytest.raises(SystemExit):

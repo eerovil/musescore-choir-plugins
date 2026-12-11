@@ -271,7 +271,7 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
         op = switch.operation(kind, a.slug, key, rows, versions, recordings, not a.only,
                               {c: record(c, v) for c, v in versions.items()},
                               {c: previous.get(c) for c in rows},
-                              cuts(versions, recordings) if cuts else ())
+                              cuts(versions, recordings) if cuts else None)
         switch.attach(client, op)
         for choir, version in versions.items():
             switch.version_files(client, version["prefix"])
@@ -460,7 +460,7 @@ def back(a, run_record, client, out):
     # a list switched with --new-bars: each recording goes back to the cut it had
     cut_back = {(c["choir"], c["id"]): c for choir, op in made.items() for c in op.get("cuts") or []
                 if c["choir"] == choir}
-    relined = {choir for choir, op in made.items() if op.get("cuts")}
+    relined = {choir for choir, op in made.items() if "cuts" in op}   # switched with --new-bars, recordings or not
 
     def check(found):
         for c in cut_back.values():
@@ -517,6 +517,8 @@ def run(a, run_record):
     if a.remote_only and not (os.environ.get("REMOTE_RUNNER") or "").strip():
         sys.exit("--remote-only needs REMOTE_RUNNER in .env")
     out = os.path.abspath(a.out or f"/var/tmp/verses-{a.slug}")
+    if reline.in_repository(out):
+        sys.exit("--out is inside this repository, which is public: give a folder outside it")
     os.makedirs(out, exist_ok=True)
     client = sing_song.site_client()
     if not a.dry_run:
