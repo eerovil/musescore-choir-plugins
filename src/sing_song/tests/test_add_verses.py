@@ -537,6 +537,16 @@ def test_a_link_under_out_into_a_copy_is_refused_before_anything_is_written(bars
     assert bars.tools.calls == [] and not os.path.exists(os.path.join(reline.ROOT, "jm"))
 
 
+@pytest.mark.parametrize("child", ["asked.json", "parts"])
+def test_a_link_already_in_out_into_a_copy_stops_the_run_before_anything(bars, child):
+    os.makedirs(bars.out)
+    target = os.path.join(reline.ROOT, "verses-" + child)
+    os.symlink(target, os.path.join(bars.out, child))
+    assert "inside this repository" in str(bars.stops("--new-bars"))
+    assert "inside this repository" in str(bars.stops())               # without --new-bars too
+    assert bars.tools.calls == [] and not os.path.exists(target)
+
+
 def test_the_runs_folder_is_its_owners_only(bars):
     import stat
     bars.run("--new-bars", "--dry-run")

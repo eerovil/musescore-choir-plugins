@@ -41,6 +41,20 @@ def test_a_safe_looking_folder_with_a_link_into_a_copy_is_refused_where_it_is_wr
         private.private_folder(str(out / "lineups"))
 
 
+def test_a_link_anywhere_under_a_tools_folder_into_a_copy_is_refused(copies, tmp_path):
+    main, _ = copies
+    out = tmp_path / "out"
+    (out / "a" / "b").mkdir(parents=True)
+    (out / "a" / "b" / "asked.json").symlink_to(main / "asked.json")      # need not exist yet
+    (out / "fine").symlink_to(tmp_path)                                     # a link elsewhere is fine
+    with pytest.raises(SystemExit, match="inside this repository"):
+        private.refuse_links_out(str(out))
+    with pytest.raises(SystemExit):
+        private.private_folder(str(out))
+    (out / "a" / "b" / "asked.json").unlink()
+    private.refuse_links_out(str(out))
+
+
 def test_a_private_folder_is_its_owners_only(copies, tmp_path):
     made = private.private_folder(str(tmp_path / "a" / "b"))
     assert stat.S_IMODE(os.stat(made).st_mode) == 0o700

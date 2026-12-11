@@ -470,6 +470,8 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(os.path.exists(inside))
         with tempfile.TemporaryDirectory() as d:     # a file under a safe-looking --out that leads into it
             os.symlink(os.path.join(HERE, "align.py"), os.path.join(d, "audio.mp3"))
+            os.makedirs(os.path.join(d, "deep"))
+            os.symlink(os.path.join(HERE, "tests"), os.path.join(d, "deep", "child"))   # any link under --out
             r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", "x", "--published-cut",
                                 "--song", "x", "--song-prefix", "x", "--out", d], capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)

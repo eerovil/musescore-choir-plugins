@@ -82,6 +82,10 @@ def test_the_answer_is_never_written_inside_the_public_repository(tmp_path):
     for out in (inside, top, str(tmp_path / "link" / "found")):
         with pytest.raises(SystemExit, match="outside"): find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", out])
     assert not os.path.exists(inside)
+    out = tmp_path / "out"; (out / "songs").mkdir(parents=True); (out / "songs" / "01-one").symlink_to(find.HERE)
+    (out / "places.json.part").symlink_to(os.path.join(find.HERE, "places.json.part"))   # a child link leads in too (#532)
+    with pytest.raises(SystemExit, match="outside"): find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", str(out)])
+    assert not os.path.exists(os.path.join(find.HERE, "score.mid")) and not os.path.exists(os.path.join(find.HERE, "places.json.part"))
 
 
 def test_bars_of_a_midi_file_follow_a_time_signature_in_eighths(tmp_path):

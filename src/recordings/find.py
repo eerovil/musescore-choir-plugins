@@ -66,7 +66,7 @@ def main(argv=None):
                          "'rules' listens without a network")
     a = ap.parse_args(argv)
     import private
-    private.refuse_public(a.out, *(os.path.join(a.out, n) for n in ("places.json", "songs")))
+    private.refuse_links_out(a.out)
     places = os.path.join(a.out, "places.json")
     if os.path.exists(places): os.remove(places)  # an earlier run's: if this one fails, its places would stand beside new scores
     for f in [a.recording] + [a.ear] * (a.ear != "rules"):

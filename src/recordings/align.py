@@ -1023,7 +1023,7 @@ def main() -> None:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import private
     # the choir's files never go in a copy of this public repository: the folder and each file, through links
-    private.refuse_public(a.out, *(os.path.join(a.out, name) for name in ("audio.mp3", "timing.json", "check.wav")))
+    private.refuse_links_out(a.out)
     os.makedirs(a.out, exist_ok=True)
     # The input must not be one of the files cleared or written below (#532 review): --out the folder
     # of the cut being lined up would delete or overwrite it.

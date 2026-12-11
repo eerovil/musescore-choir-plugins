@@ -47,9 +47,17 @@ def refuse_public(*paths: str) -> None:
                          "recordings, cuts and timings go in a folder outside it")
 
 
+def refuse_links_out(folder: str) -> None:
+    """Stop when a link anywhere under `folder` (a tool's own output) leads into a copy of this
+    repository: a child folder, a temporary file, asked.json or parts/ the tool writes through it."""
+    refuse_public(folder)
+    for top, dirs, files in os.walk(folder):        # links are listed, not followed
+        refuse_public(*(os.path.join(top, n) for n in dirs + files if os.path.islink(os.path.join(top, n))))
+
+
 def private_folder(path: str) -> str:
     """Make `path` (if need be) readable by its owner only, and give it."""
-    refuse_public(path)
+    refuse_links_out(path)
     os.makedirs(path, exist_ok=True)
     os.chmod(path, 0o700)
     return path
