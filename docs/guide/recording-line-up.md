@@ -48,6 +48,14 @@ before Eero has listened to it:
   `transpose`) instead of all 12, which makes a run faster. A song sung in a key off the list gets a
   worse fit, so a cut by hand leaves it out. The list is for the key of the whole song: a choir that
   starts in the lowest listed key and sinks is still followed below it.
+- `--bars <file>` writes the bar times in the file, not the line-up's own. `find.py` makes the file (`fine.py`'s times):
+  `{"form", "verses", "bars": [[bar number, second of --concert or null], ...], "end"}`, every bar in the order sung, the
+  bar numbers counted from 0. The line-up runs as without it and gives the cost, the key and the `ASK:` lines. `null` keeps
+  the line-up's own bar line. The beats follow their bar; the stops stay where they are heard, and a bar line that falls
+  into one goes to its end when the bar starts with singing. `listen: the given times are over 1 s from the line-up's own`
+  is no `ASK:`: in free recordings with known bar times the given ones were the nearer ones more often. It stops with
+  a line that starts with `--bars:`, and writes no `timing.json`, when the file is for another sung order, a time is
+  outside the cut, or the times do not rise.
 - `--no-audio` writes `timing.json` only, for a try nobody listens to: `audio.mp3` is made in a
   temporary folder and removed, and `check.wav` is not made. `timing.json` is the same byte for
   byte as without it.

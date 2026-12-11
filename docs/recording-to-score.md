@@ -35,22 +35,23 @@ $PY src/recordings/find.py $CONCERT/concert.m4a $CONCERT/scores/one $CONCERT/sco
   bar, is usually found also when the score has it only once.
 
 It prints each song's place, key and sung bars, and the command for the next step. `$CONCERT/found/places.json`
-has every bar's time. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
+has every bar's time, under `given` to about a tenth of a second. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
 
-## 2. Make the bar times exact
+## 2. Cut the song out and check it
 
-The times above are good to about a second. `align.py` cuts the song out and lines it up more finely. Run the
-command step 1 printed for the song:
+`align.py` cuts the song out, lines it up in its own way as a check, and writes step 1's bar times (`--bars`) with
+the stops it hears. Run the command step 1 printed for the song:
 
 ```bash
 $PY src/recordings/align.py --concert $CONCERT/concert.m4a --start 25.0 --end 45.3 --form 1-6 \
-  --song $CONCERT/found/songs/02-two --song-prefix SONGS-PREFIX --out $CONCERT/found/cuts/02-two
+  --bars $CONCERT/found/songs/02-two/bars.json --song $CONCERT/found/songs/02-two --song-prefix SONGS-PREFIX --out $CONCERT/found/cuts/02-two
 ```
 
 For the site, put the score's folder there in place of `SONGS-PREFIX` (step 3 tells how to get it); without the
 site, leave it as it is. Listen to `check.wav` in the `--out` folder: the clicks in the right channel
 should fall on the bar lines. If it says the cut starts or ends while the choir sings, move `--start` earlier or
-`--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. What each
+`--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. A line that
+starts with `listen: the given times` names bars where the two ways are over a second apart. Without `--bars` it writes its own bar times. What each
 warning and option means is in [Lining a cut up with its score](guide/recording-line-up.md).
 
 ## 3. Put it on the site
@@ -102,6 +103,18 @@ Bars placed within 1.5 seconds, one song in each recording, other choirs:
 | Dagstuhl ChoirSet: small unaccompanied mixed choir, 20 takes of 2 pieces, 804 bars | 99.4 % | 99.9 % | 98.1 % |
 | RUBATO: 66 recordings of 3 works, mostly with orchestra or organ, the whole score given, 4,078 bars | 97.8 % | 93.9 % | 95.3 % |
 | the same 66, only the choir's parts given | 89.7 % | 86.3 % | 86.7 % |
+
+The same recordings after step 2: bars written within 0.3 and 0.5 seconds, each way's steady offset taken off (a recording's marks
+and a choir's slow attack differ by some hundredths):
+
+| recordings | with `--bars` | `align.py`'s own times |
+|---|---|---|
+| Dagstuhl, 804 bars | 92.8 % / 98.1 % | 82.2 % / 86.4 % |
+| RUBATO, 62 of the 66, 3,889 bars | 90.0 % / 94.8 % | 78.9 % / 84.0 % |
+
+In the other 4 of RUBATO `align.py` refused the times: the first or last bar line was outside the cut, and its own one for it
+came after the next bar's. Run the command without `--bars` then, or move `--start` or `--end`. The weakest spot is
+the first bar line after a held note.
 
 Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that
 concert nor its songs): 91 % of 361 songs had their start, end and bars right. When the search was also told how
