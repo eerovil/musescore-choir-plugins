@@ -892,9 +892,9 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
 def onto_bars(times: list[float], score: list[float], starts: list[int], ids: list[int], sings: list[bool],
               stops: list[tuple[float, ...]], lines: list[float | None], end: float, own_end: float) -> list[float]:
     """The points' recording times with each bar line (starts: its point; ids: its bar) on the given one and
-    the last bar ending at end. score: the points' score times, and the song's end. The beats between follow; a silent stop inside a bar stays where it is heard, and so does
-    the point that ends a bar before one, so the player still waits there. A sung line in a stop goes to the
-    stop's end. Where the line-up gave a bar almost no time, its beats are spread by score time. Unfit when
+    the last bar ending at end. score: the points' score times, and the song's end. The beats between follow;
+    a silent stop inside a bar stays where it is heard, and so does the point that ends a bar before one, so
+    the player still waits there. A sung line in a stop goes to the stop's end. Where the line-up gave a bar almost no time, its beats are spread by score time. Unfit when
     a kept line (None) would cross a given one."""
     old = [times[i] for i in starts] + [max(own_end, times[-1])]
     new = [o if g is None else g for o, g in zip(old, lines)] + [end]

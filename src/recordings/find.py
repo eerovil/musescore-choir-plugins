@@ -76,13 +76,13 @@ def main(argv=None):
     os.replace(places + ".part", places)
     for r in rows:
         if r["start"] is None: print(f"{r['slug']}: not found"); continue
-        given = os.path.join(songs, r["slug"], "bars.json")
-        if "given" in r:
-            with open(given, "w") as f: json.dump(r["given"], f)
+        given = os.path.join(songs, r["slug"], "bars.json"); start, end = round(max(0, r["start"] - LEAD_IN), 1), round(r["sung_to"] + TAIL, 1)
+        if "given" in r:  # a bar line outside the cut, before or after the singing, is left to align.py
+            with open(given, "w") as f: json.dump(dict(r["given"], bars=[[n, t if start <= t < end else None] for n, t in r["given"]["bars"]]), f)
         print(f"{r['slug']}: {r['start']:.1f}-{r['end']:.1f} s, key {r['key']:+d}, bars {r['form']}, cost {r['cost']}"
               + (" -- doubtful: listen to it" if r["cost"] >= DOUBTFUL else "")
               + "\n  " + shlex.join([sys.executable, os.path.join(HERE, "align.py"), "--concert", a.recording,
-                                     "--start", f"{max(0, r['start'] - LEAD_IN):.1f}", "--end", f"{r['sung_to'] + TAIL:.1f}", "--form", r["form"],
+                                     "--start", str(start), "--end", str(end), "--form", r["form"],
                                      *(["--bars", given] if "given" in r else []),
                                      "--song", os.path.join(songs, r["slug"]), "--song-prefix", "SONGS-PREFIX", "--out", os.path.join(a.out, "cuts", r["slug"])]))
 
