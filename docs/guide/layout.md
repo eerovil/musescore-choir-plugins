@@ -52,7 +52,7 @@ src/score_export/        The cleaned score made ready to publish (see score-expo
   musescore.py           the MuseScore 3 or 4 CLI (run_musescore, part_names, CLI_TIMEOUT)
   clock.py               MuseScore's clock: TempoMap from the MIDI, bar order from .mpos
   verses.py              how often each bar is played against its lines of words (#530)
-  compare.py             is a new version the same bars, notes and tempo as the live one (#530)
+  compare.py             is a new version the same bars and tempo as the live one, and which notes changed (#530)
   engraving.py           verovio settings shared by every toolkit (RESOURCE_PATH, XML_ID_SEED)
   tests/                 pytest
 fixtures/                In-repo prototyping song + the OMR benchmark's PD slice

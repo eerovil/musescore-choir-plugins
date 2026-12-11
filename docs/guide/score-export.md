@@ -130,6 +130,8 @@ is `simple_1_output` with a `timeStretch=3` fermata in measure 1.
   and voice by voice; a voice with one line in a bar sings it every time, whatever its number
   (older songs keep a second voice's words on line 2). `unheard` is Publish's warning, `wrong_lines`
   what stops `add_verses.py`, `recording_doubts` its `ASK:` lines.
-- **Same music** (`compare.differences(old, new) -> (wrong, said)`, #530): two exported versions,
-  bar by bar. Bars, notes, part names and seconds a bar must match; words, repeats, endings and
-  jumps may differ. `said` is worth a look but stops nothing.
+- **Same music** (`compare.differences(old, new) -> (wrong, changed, said)`, #530): two exported
+  versions, bar by bar. Bars, their lengths, part names and seconds a bar must match (`wrong`);
+  words, repeats, endings and jumps may differ. Other notes in a bar (`changed`: a later verse's
+  rhythm, eeron-omat-taskit#440) keep a recording's bars in place, so `add_verses.py` asks about
+  them rather than refusing. `said` is worth a look but stops nothing.

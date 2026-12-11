@@ -1,8 +1,9 @@
 """Whether two published versions of a song are the same music (#530).
 
 A concert recording is lined up with a version's bars, so it may follow the song to a new
-version only when every bar and every note is where it was. Words, repeats, endings and jumps
-may differ; bars, their lengths, the notes and the tempo may not.
+version only when every bar is where it was. Words, repeats, endings and jumps may differ; bars,
+their lengths and the tempo may not. Other notes in a bar (a later verse's rhythm, eeron-omat-taskit
+#440) keep the bars where they were, so they are only asked about: a person says yes first.
 
 Reads what a publish makes: score.musicxml, timing.json and the parts as the song's row (or
 the manifest) names them.
@@ -88,17 +89,19 @@ def _bar_seconds(timing: Dict) -> Dict[int, float]:
     return {bar: end - start for (bar, n, start), end in zip(played, ends) if n == 1}
 
 
-def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str]]:
-    """(what stops a swap, what is only worth saying) between two versions, in words.
+def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str], List[str]]:
+    """(what stops a swap, what a person has to say yes to, what is only worth saying) between
+    two versions, in words.
 
     Each is {"musicxml": bytes, "timing": dict, "parts": [{"name", "staff"?, "voices"?}]}."""
     names = [p["name"] for p in old["parts"]], [p["name"] for p in new["parts"]]
     if names[0] != names[1]:
-        return [f"the parts are {', '.join(names[1])}; the site has {', '.join(names[0])}"], []
+        return [f"the parts are {', '.join(names[1])}; the site has {', '.join(names[0])}"], [], []
     before, after = _measures(old["musicxml"], old["parts"]), _measures(new["musicxml"], new["parts"])
     if len(before) != len(after):
-        return [f"the score has {len(after)} bars; the site's has {len(before)}"], []
+        return [f"the score has {len(after)} bars; the site's has {len(before)}"], [], []
     wrong: List[str] = []
+    changed: List[str] = []
     said: List[str] = []
     lengths = [i for i, (a, b) in enumerate(zip(before, after)) if a[1] != b[1] or a[2] != b[2]]
     if lengths:
@@ -106,7 +109,7 @@ def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str]]:
     for name in names[0]:
         bars = [i for i, (a, b) in enumerate(zip(before, after)) if a[0].get(name) != b[0].get(name)]
         if bars:
-            wrong.append(f"{name}, bars {bar_ranges(bars)}: other notes")
+            changed.append(f"{name}, bars {bar_ranges(bars)}: other notes")
         slurs = [i for i, (a, b) in enumerate(zip(before, after)) if a[3].get(name) != b[3].get(name)]
         if slurs:
             said.append(f"{name}, bars {bar_ranges(slurs)}: other slurs")
@@ -117,7 +120,7 @@ def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str]]:
                         if {k: v for k, v in a[0].items() if k not in names[0]}
                         != {k: v for k, v in b[0].items() if k not in names[0]}}
     if others:
-        wrong.append(f"bars {bar_ranges(sorted(others))}: other notes")
+        changed.append(f"bars {bar_ranges(sorted(others))}: other notes")
     was, now = _bar_seconds(old["timing"]), _bar_seconds(new["timing"])
     tempo = [bar for bar in was if bar in now and abs(was[bar] - now[bar]) > BAR_SECONDS]
     if tempo:
@@ -127,7 +130,7 @@ def differences(old: Dict, new: Dict) -> Tuple[List[str], List[str]]:
     never = [bar for bar in was if bar not in now]
     if never:
         wrong.append(f"bars {bar_ranges(never)}: the site plays them, the new score never does")
-    return wrong, said
+    return wrong, changed, said
 
 
 def word_numbers(musicxml: bytes) -> Dict[int, int]:

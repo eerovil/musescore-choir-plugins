@@ -12,8 +12,9 @@ play them all (docs/pdf-to-practice-track.md). One run then:
 2. Copies the score and the song's settings into <out>/input/, so an edit made in the app while
    it sings changes nothing here, and builds the new version from them, with the part names,
    shared staves, title, credits and voices of the version on the site.
-3. Compares the two (score_export/compare.py). Other bars, notes or tempo stop the run: the
-   recordings would no longer be lined up.
+3. Compares the two (score_export/compare.py). Other bars or tempo stop the run: the recordings
+   would no longer be lined up. Other notes in the same bars (a later verse's rhythm) are asked
+   about, with every recording of that list, as in step 4.
 4. Checks that every bar has a line of words for each time it is played, and that each recording
    sings the verse bars as often and in the order the score plays them. Where one does not, the
    run stops on ASK: lines before singing; --asked goes on with the recordings it showed.
@@ -190,8 +191,8 @@ def ask(a, out, key, asked):
     if not asked:
         return
     for q in asked:
-        log(f"ASK: {q['choir']}, {q['name']}: " + "; ".join(q["doubts"])
-            + ". Are its verses right? It moves to the new version as it is.")
+        log(f"ASK: {q['choir']}, {q['name']}: " + "; ".join(q["doubts"]) + ". "
+            + q.get("question", "Are its verses right? It moves to the new version as it is."))
     path = os.path.join(out, "asked.json")
     shown = []
     if os.path.isfile(path):
@@ -288,11 +289,13 @@ def add(a, run_record, client, out):
     sing_song.clear_bundle(out)
     manifest, groups, folded, new = build(a, cleaned, data, next(iter(rows.values()))["title"], out, parts)
     voices = sung_by(parts, data, folded or cleaned) if is_sung else []
-    wrong, live = [], {}
+    wrong, live, changed = [], {}, {}
     for choir, row in rows.items():
         live[choir] = on_site(client, row)
-        stops, notes = compare.differences(live[choir], new)
+        stops, other, notes = compare.differences(live[choir], new)
         wrong += [f"{choir}: {line}" for line in stops]
+        if other:
+            changed[choir] = other
         for line in notes:
             log(f"{choir}: {line}")
     if wrong:
@@ -307,7 +310,16 @@ def add(a, run_record, client, out):
         log(f"look: {line}")
 
     def check(found):
-        ask(a, out, key, questions(client, found, new["timing"], verses.verse_bars(words)))
+        asked = [{"choir": choir, "name": "the notes", "doubts": lines,
+                  "question": "Are these a later verse's notes, with verse 1's as they were? "
+                              "The bars and the tempo are the same."} for choir, lines in changed.items()]
+        doubted = questions(client, found, new["timing"], verses.verse_bars(words))
+        for r in found:
+            if r["choir"] in changed and not any(switch.cut(q) == switch.cut(r) for q in doubted):
+                # its bars still line up; whether it sings the new notes only a listen tells
+                doubted.append({**switch.cut(r), "name": r["name"], "doubts": ["the notes changed"],
+                                "question": "Does it still sing with the score? It moves to the new version as it is."})
+        ask(a, out, key, asked + doubted)
     recordings = switch.read_recordings(client, a.slug, prefixes(rows))
     describe(rows, next(iter(live.values())), new, recordings)
     for r in switch.read_recordings(client, a.slug, prefixes(rows), hidden=True):

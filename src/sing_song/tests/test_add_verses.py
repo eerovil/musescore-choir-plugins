@@ -125,7 +125,6 @@ def test_a_second_run_of_the_same_score_has_nothing_to_do(world, capsys):
 
 
 @pytest.mark.parametrize("new, lines, said", [
-    ({"xml": music("CDF", words=2)}, 2, "other notes"),
     ({"timing": clock(0, 1, 0, 1, 2, seconds=2.2)}, 2, "another tempo"),
     ({}, 3, "words on lines 1, 2, 3, but played 2 times"),
 ])
@@ -133,6 +132,16 @@ def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, 
     world.new.update(new)
     world.cleaned.write_text(score(lines))
     assert said in world.stops() and world.sung == 0
+
+
+def test_other_notes_in_the_same_bars_are_asked_about_with_each_recording(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    assert world.stops() == add_verses.EXIT_ASK and world.sung == 0
+    said = capsys.readouterr().out
+    assert "ASK: jm, the notes: T1, bars 3: other notes" in said
+    assert "ASK: jm, kevat: the notes changed. Does it still sing with the score?" in said
+    world.run("--asked")
+    assert world.site.lined_up() == {"jm/kevat": world.site.prefixes()["jm"]}
 
 
 def test_a_recording_that_sings_fewer_verses_is_asked_about_first(world, capsys):

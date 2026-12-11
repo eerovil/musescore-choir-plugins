@@ -7,8 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
-- **Publish**: `add_verses.py <slug>` gives a song on the site its missing verses: it checks that only
-  words and repeats changed, sings the song again and moves it, on every list, with its concert
+- **Publish**: `add_verses.py <slug>` gives a song on the site its missing verses: it checks that the bars
+  and tempo are as on the site (other notes for a later verse are asked about first), sings the song again and moves it, on every list, with its concert
   recordings. `--dry-run` shows what would change and `--back` undoes it. Publish now warns when a
   verse is written but never played. (#530)
 - **Singing**: a voice with one line of words in a bar sings it every time through, also when that line

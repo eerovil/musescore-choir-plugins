@@ -272,8 +272,8 @@ piano-only (`--no-sing`) over a sung song.
 ## 8. Missing verses in a song already on the site
 
 Publishing a song again hides its concert recordings, so a song that only lacks verses goes through
-`add_verses.py` instead (#530). Put the words and repeats in as in steps 3 and 4, change no bar, note
-or tempo, and then:
+`add_verses.py` instead (#530). Put the words and repeats in as in steps 3 and 4, change no bar or
+tempo, and then:
 
 ```bash
 .venv/bin/python add_verses.py <slug> --dry-run    # what would change; changes nothing
@@ -282,8 +282,11 @@ or tempo, and then:
 ```
 
 - It takes the part names, shared staves, title, credits and voices from the site.
-- It stops, changing nothing, when bars, notes or tempo differ from the version on the site, or when
-  a bar is played another number of times than it has lines of words.
+- It stops, changing nothing, when bars, their lengths or tempo differ from the version on the site,
+  or when a bar is played another number of times than it has lines of words.
+- Notes added or changed for a later verse (its own rhythm, in the same bars) stop it on an
+  `ASK: <list>, the notes:` line, with each recording of that list: check that verse 1's notes are
+  as they were and listen to the recordings with the new score, then run again with `--asked`.
 - `look:` lines name bars whose one line is sung every time though another voice has
   more lines, or whose only line is stored on a later verse. Check that it is a refrain or a second
   voice, not a missing verse.

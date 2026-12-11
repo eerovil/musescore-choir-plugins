@@ -98,12 +98,11 @@ def version(xml=None, timing=TWICE, parts=({"name": "T1"},)):
 
 def test_words_and_repeats_may_differ():
     new = version(music(words=2), clock(0, 1, 0, 1, 0, 1, 2))
-    assert compare.differences(version(), new) == ([], [])
+    assert compare.differences(version(), new) == ([], [], [])
     assert compare.word_numbers(new["musicxml"]) == {0: 2, 1: 2, 2: 2}
 
 
 @pytest.mark.parametrize("new, said", [
-    (version(music("CDF")), "T1, bars 3: other notes"),
     (version(music("CDEF")), "4 bars"),
     (version(music(duration=3)), "another length"),
     (version(timing=clock(0, 1, 0, 1, 2, seconds=2.2)), "another tempo"),
@@ -111,21 +110,26 @@ def test_words_and_repeats_may_differ():
     (version(parts=[{"name": "T2"}]), "the parts are T2"),
 ])
 def test_what_would_put_a_recording_out_of_line_stops_the_swap(new, said):
-    wrong, _ = compare.differences(version(), new)
+    wrong, _, _ = compare.differences(version(), new)
     assert said in "; ".join(wrong)
 
 
+def test_other_notes_in_the_same_bars_are_asked_about_not_refused():
+    """A later verse's rhythm (eeron-omat-taskit#440) keeps the bars a recording lines up on."""
+    assert compare.differences(version(), version(music("CDF"))) == ([], ["T1, bars 3: other notes"], [])
+
+
 def test_other_slurs_and_first_line_words_are_only_said():
-    wrong, said = compare.differences(version(), version(music(slur=True, first="li")))
-    assert wrong == [] and [s.split(": ")[1] for s in said] == ["other slurs", "other words on the first line"]
+    wrong, changed, said = compare.differences(version(), version(music(slur=True, first="li")))
+    assert wrong == changed == [] and [s.split(": ")[1] for s in said] == ["other slurs", "other words on the first line"]
 
 
 def test_notes_moved_between_parts_on_one_staff_are_seen():
     parts = [{"name": "T1", "staff": 0, "voices": [1]}, {"name": "T2", "staff": 0, "voices": [2]}]
-    wrong, _ = compare.differences(version(parts=parts), version(music(voice="2"), parts=parts))
-    assert [w.split(",")[0] for w in wrong] == ["T1", "T2"]
+    _, changed, _ = compare.differences(version(parts=parts), version(music(voice="2"), parts=parts))
+    assert [w.split(",")[0] for w in changed] == ["T1", "T2"]
 
 
 def test_a_quarter_tone_is_another_note():
     sharp = music().replace(b"</step>", b"</step><alter>0.5</alter>", 1)
-    assert compare.differences(version(sharp), version())[0] == ["T1, bars 1: other notes"]
+    assert compare.differences(version(sharp), version())[1] == ["T1, bars 1: other notes"]
