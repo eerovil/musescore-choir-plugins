@@ -72,8 +72,8 @@ def network(weights=None, device="cpu"):
     return net.to(device).eval()
 
 
-def notes(weights, y, batch=8):
-    """[frame, 88]: how strongly each note sounds. On the graphics card when it has room, else the processor."""
+def notes(weights, y, batch=8, k=POOL):
+    """[frame, 88]: how strongly each note sounds, k of the network's own frames to one. On the graphics card when it has room, else the processor."""
     import torch
 
     def run(device):
@@ -85,7 +85,7 @@ def notes(weights, y, batch=8):
             for i in range(0, len(at), batch):
                 x = torch.from_numpy(np.stack([z[s:s + WINDOW] for s in at[i:i + batch]])).to(device)
                 out.append(net(x)[0][:, over // 2:over // 2 + step // HOP].reshape(-1, 88).cpu().numpy())
-        return pool(np.concatenate(out))
+        return pool(np.concatenate(out), k)
     if torch.cuda.is_available():
         try: return run("cuda")
         except torch.OutOfMemoryError: torch.cuda.empty_cache()

@@ -13,7 +13,9 @@ Writes <folder>/places.json, a row for each song: start, end and sung_to in seco
 ends and where the singing does), key (semitones from the printed one), form (the bars in the order sung),
 cost (0.48 or more: doubtful, perhaps another song or nobody sang it) and bars, each [second, the bar's number
 in timing.json, its place in playing order], both counted from 0. start is null when the song got no place.
-<folder>/songs/ keeps the scores. Under each song stands the align.py command that makes its bar times exact.
+given has each bar's time to about a tenth of a second (fine.py; not with --ear rules), also in <folder>/songs/<song>/bars.json.
+<folder>/songs/ keeps the scores. Under each song stands the align.py command that cuts it out, checks the line-up and writes
+the timing.json the player reads, with those times.
 
 Needs requirements.txt and ffmpeg. docs/recording-to-score.md says how well it works and what it can't do."""
 import argparse, json, os, shlex, shutil, sys
@@ -21,7 +23,7 @@ import argparse, json, os, shlex, shutil, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import pretty_midi
-import ear, place
+import ear, fine, place
 
 DOUBTFUL = 0.48  # every place heard to be the wrong song cost at least this; so did about 1 right one in 8
 LEAD_IN, TAIL = 1.0, 1.5  # s kept before the start and after the singing's end when the song is cut out
@@ -66,16 +68,22 @@ def main(argv=None):
         if not os.path.isfile(f): sys.exit(f"{f}: no such file")
     songs = os.path.join(a.out, "songs"); names = collect(a.score, songs)
     y = ear.audio(a.recording); chroma, db, flat = ear.sound(y)
-    X = chroma if a.ear == "rules" else ear.notes(a.ear, y); n = min(len(X), len(db))
+    F = None if a.ear == "rules" else ear.notes(a.ear, y, k=fine.POOL)
+    X = chroma if F is None else ear.pool(F, ear.POOL // fine.POOL); n = min(len(X), len(db))
     rows = place.place(songs, names, (X[:n], db[:n], flat[:n]), {})
+    if F is not None: rows = [fine.added(songs, r, F) for r in rows]
     with open(places + ".part", "w") as f: json.dump(rows, f, indent=1)
     os.replace(places + ".part", places)
     for r in rows:
         if r["start"] is None: print(f"{r['slug']}: not found"); continue
+        given = os.path.join(songs, r["slug"], "bars.json")
+        if "given" in r:
+            with open(given, "w") as f: json.dump(r["given"], f)
         print(f"{r['slug']}: {r['start']:.1f}-{r['end']:.1f} s, key {r['key']:+d}, bars {r['form']}, cost {r['cost']}"
               + (" -- doubtful: listen to it" if r["cost"] >= DOUBTFUL else "")
               + "\n  " + shlex.join([sys.executable, os.path.join(HERE, "align.py"), "--concert", a.recording,
                                      "--start", f"{max(0, r['start'] - LEAD_IN):.1f}", "--end", f"{r['sung_to'] + TAIL:.1f}", "--form", r["form"],
+                                     *(["--bars", given] if "given" in r else []),
                                      "--song", os.path.join(songs, r["slug"]), "--song-prefix", "SONGS-PREFIX", "--out", os.path.join(a.out, "cuts", r["slug"])]))
 
 

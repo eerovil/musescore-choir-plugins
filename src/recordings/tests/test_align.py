@@ -943,3 +943,98 @@ class Table(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GivenBars(unittest.TestCase):
+    """--bars: the bar lines of another ear (eeron-omat-taskit#435)."""
+    IDS = [0, 1, 2, 3]
+
+    def given(self, bars, form=None, verses=1, end=10.0, start=0.0):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"form": form, "verses": verses, "bars": bars, "end": end}, f)
+            f.flush()
+            return align.given_bars(f.name, None, 1, self.IDS, start, 12.0)
+
+    def test_times_are_counted_from_the_cut(self):
+        self.assertEqual(self.given([[0, 101.0], [1, None], [2, 105.0], [3, 107.0]], end=109.0, start=100.0),
+                         ([1.0, None, 5.0, 7.0], 9.0))
+        self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[1], 12.0)  # never past the cut
+
+    def test_times_for_another_run_or_out_of_order_are_refused(self):
+        good = [[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]]
+        for why, bars, more in (
+                ("they are for", good, {"form": "1-4"}), ("they are for", good, {"verses": 2}),
+                ("they are for", good[:3], {}), ("they are for", [good[0], [2, 3.0], [1, 5.0], good[3]], {}),  # as long, another order
+                ("bar 2 .* does not come after", [good[0], [1, 1.0], *good[2:]], {}),
+                ("bar 3 .* does not come after", [good[0], [1, None], [2, 0.5], good[3]], {}),
+                ("bar 1 .* outside the cut", [[0, -0.1], *good[1:]], {}), ("bar 4 .* outside the cut", [*good[:3], [3, 12.0]], {}),
+                ("the end .* after the last bar line", good, {"end": 7.0})):
+            with self.subTest(why=why, bars=bars, more=more), self.assertRaisesRegex(align.Unfit, why):
+                self.given(bars, **more)
+
+    def onto(self, lines, times=(0, 1, 2, 3, 4, 5, 6, 7), stops=(), end=8.0, sings=None, own_end=8.0):
+        """Four bars of two beats, 2 s each, with the line-up's own times."""
+        return align.onto_bars(list(times), [float(x) for x in range(9)], [0, 2, 4, 6], self.IDS, sings or [True] * 8,
+                               list(stops), lines, end, own_end)
+
+    def test_beats_follow_their_bar_lines(self):
+        self.assertEqual(self.onto([0.0, 3.0, 4.0, 6.0]), [0, 1.5, 3, 3.5, 4, 5, 6, 7])
+        self.assertEqual(self.onto([None] * 4), list(range(8)))  # its own lines
+        self.assertEqual(self.onto([0.0, 2.0, 4.0, 6.0], end=9.0)[6:], [6, 7.5])
+        # a bar the line-up gave almost no time: its beats by the score
+        self.assertEqual(self.onto([0.0, 2.0, 4.0, 6.0], (0, 1, 4, 4, 4, 5, 6, 7))[2:4], [2, 3])
+
+    def test_a_stop_stays_where_it_is_heard(self):
+        # bar 2 (2-6 s) holds a stop 3-5 s: its second beat waits for the singing, also with the line earlier
+        times, stops = (0, 1, 2, 5, 6, 7, 8, 9), [(3.0, 5.0, 3.2)]
+        self.assertEqual(self.onto([0.0, 1.8, 6.4, 8.0], times, stops, 10.0, own_end=10.0)[2:5], [1.8, 5, 6.4])
+        # a sung bar line in the stop goes to where the singing starts again; nobody's bar stays
+        self.assertEqual(self.onto([0.0, 4.5, 6.4, 8.0], times, stops, 10.0, own_end=10.0)[2], 5.0)
+        self.assertEqual(self.onto([0.0, 4.5, 6.4, 8.0], times, stops, 10.0, [True, True, False] + [True] * 5, 10.0)[2], 4.5)
+        # but never past the next line, which would turn the two round
+        self.assertEqual(self.onto([0.0, 3.5, 4.5, 8.0], times, stops, 10.0, own_end=10.0)[2::2], [3.5, 5.0, 8.0])
+
+    def test_its_own_line_past_the_next_given_one_is_refused(self):
+        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a start cut off: bar 1 is left empty, and bar 2 comes before it
+            self.onto([None, 0.5, 4.0, 6.0], (1, 1.5, 2, 3, 4, 5, 6, 7))
+        with self.assertRaisesRegex(align.Unfit, "bar 2 "):
+            self.onto([0.0, None, 1.5, 6.0])
+
+    def line_up(self, bars, parts=None, end=9.0, **more):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"form": None, "verses": 1, "bars": bars, "end": end}, f)
+            f.flush()
+            return run(parts or [silence(1), sung(2.0), silence(2)], 1, extra=("--bars", f.name), **more)
+
+    def test_the_given_lines_are_written_and_the_rest_is_the_line_ups(self):
+        with_, without = {}, {}
+        out, bars = self.line_up([[0, 1.1], [1, 3.3], [2, None], [3, 7.1]], keep=with_)
+        _, own = run([silence(1), sung(2.0), silence(2)], 1, keep=without)
+        np.testing.assert_allclose(bars, [1.1, 3.3, own[2], 7.1], atol=0.002)
+        self.assertTrue(with_["check"]["given_bars"])
+        self.assertNotIn("given_bars", without["check"])
+        self.assertNotIn("listen: the given", out)
+        for key in ("cost", "transpose", "sung"):
+            self.assertEqual(with_["check"][key], without["check"][key])
+        self.assertEqual(with_["check"]["bar_lengths"][0], 2.2)
+
+    def test_lines_far_from_its_own_are_named_but_never_asked_about(self):
+        out, _ = self.line_up([[0, 1.0], [1, 4.2], [2, 6.2], [3, 7.0]])
+        self.assertIn("listen: the given times are over 1 s from the line-up's own at bar 2 (4 s) to 3", out)
+        self.assertNotIn("ASK", out)
+
+    def test_a_refused_list_leaves_no_timing(self):
+        for quiet, bars in ((1, [[0, 1.0], [2, 3.0], [1, 5.0], [3, 7.0]]),
+                            (0, [[0, 0.05], [1, 0.1], [2, 5.0], [3, 7.0]])):  # the lead makes 0 of both
+            with self.subTest(bars=bars), tempfile.TemporaryDirectory() as d:
+                os.mkdir(song := os.path.join(d, "song"))
+                score(song)
+                soundfile.write(wav := os.path.join(d, "c.wav"), np.concatenate([silence(quiet), sung(2.0), silence(2)]), SR)
+                json.dump({"form": None, "verses": 1, "bars": bars, "end": 9.0}, open(os.path.join(d, "bars.json"), "w"))
+                r = subprocess.run([sys.executable, os.path.join(HERE, "align.py"), "--concert", wav, "--start", "0", "--end", str(quiet + 10),
+                                    "--song", song, "--song-prefix", "songs/t/s/1/", "--out", os.path.join(d, "out"),
+                                    "--bars", os.path.join(d, "bars.json")], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("--bars: ", r.stderr)
+                self.assertIn("bar", r.stderr)
+                self.assertFalse(os.path.exists(os.path.join(d, "out", "timing.json")))

@@ -42,6 +42,7 @@ import functools
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import warnings
 
@@ -859,6 +860,63 @@ def keys_of(text: str) -> set[int]:
     return {k % 12 for k in ks}
 
 
+class Unfit(ValueError):
+    """The given bar times (--bars) are not for this run, or make no playable timing."""
+
+
+def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: float,
+               duration: float) -> tuple[list[float | None], float]:
+    """--bars' file as seconds into the cut: each bar line (None: keep the line-up's) and the end. Unfit unless
+    it is for this sung order, bar by bar, with times that rise inside the cut."""
+    with open(path) as f:
+        g = json.load(f)
+    if (g["form"], g["verses"]) != (form, verses) or [m for m, _ in g["bars"]] != ids:
+        raise Unfit(f"they are for bars {g['form']}, {g['verses']} times, {len(g['bars'])} bars, "
+                    f"and the cut has {form}, {verses} times, {len(ids)} bars")
+    lines = [None if t is None else t - start for _, t in g["bars"]]
+    last = None
+    for m, t in zip(ids, lines):
+        if t is None:
+            continue
+        if not 0 <= t < duration:
+            raise Unfit(f"bar {m + 1} ({t:.1f} s) is outside the cut")
+        if last is not None and t <= last:
+            raise Unfit(f"bar {m + 1} ({t:.1f} s) does not come after the one before it")
+        last = t
+    end = min(g["end"] - start, duration)
+    if last is not None and end <= last:
+        raise Unfit(f"the end ({end:.1f} s) does not come after the last bar line ({last:.1f} s)")
+    return lines, end
+
+
+def onto_bars(times: list[float], score: list[float], starts: list[int], ids: list[int], sings: list[bool],
+              stops: list[tuple[float, ...]], lines: list[float | None], end: float, own_end: float) -> list[float]:
+    """The points' recording times with each bar line (starts: its point; ids: its bar) on the given one and
+    the last bar ending at end. score: the points' score times, and the song's end. The beats between follow; a silent stop inside a bar stays where it is heard, and so does
+    the point that ends a bar before one, so the player still waits there. A sung line in a stop goes to the
+    stop's end. Where the line-up gave a bar almost no time, its beats are spread by score time. Unfit when
+    a kept line (None) would cross a given one."""
+    old = [times[i] for i in starts] + [max(own_end, times[-1])]
+    new = [o if g is None else g for o, g in zip(old, lines)] + [end]
+    for k in range(len(starts)):
+        if new[k + 1] <= new[k]:
+            raise Unfit(f"bar {ids[k] + 1} ({new[k]:.1f} s) does not end after it starts ({new[k + 1]:.1f} s)")
+    for k in range(len(starts) - 1, -1, -1):
+        stop = next((p for p in stops if p[0] <= new[k] < p[1]), None)
+        if stop and sings[starts[k]] and stop[1] < new[k + 1]:
+            new[k] = stop[1]
+    out = [max(0.0, new[0] - (old[0] - t)) for t in times[:starts[0]]]  # a pickup's beats before the first bar line
+    for k, i in enumerate(starts):
+        j = starts[k + 1] if k + 1 < len(starts) else len(times)
+        (o0, o1), (n0, n1) = old[k:k + 2], new[k:k + 2]
+        if o1 - o0 < 0.3 * (n1 - n0):
+            out += [n0 + (n1 - n0) * (s - score[i]) / max(score[j] - score[i], 1e-9) for s in score[i:j]]
+            continue
+        held = sorted(x for p in stops if n0 < p[0] and p[1] <= n1 for x in p[:2] if o0 < x < o1)
+        out += [float(x) for x in np.interp(times[i:j], [o0, *held, o1], [n0, *held, n1])]
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--concert", required=True, help="the whole concert's audio (any file ffmpeg reads)")
@@ -881,6 +939,10 @@ def main() -> None:
     ap.add_argument("--form", help="the bars in the order sung, as the site numbers them, when only part of "
                                    "the song is repeated: 1-24,9-24 (with --verses 1); on a score with its own repeats, "
                                    "bars count in play order")
+    ap.add_argument("--bars", metavar="FILE",
+                    help="set the bar lines to these times (fine.py's, as find.py writes them): {\"form\", \"verses\", "
+                         "\"bars\": [[bar number, second of --concert or null], ...], \"end\"}, every bar in the order sung. "
+                         "The line-up runs as without it and gives the cost, the key and the ASK lines; null keeps its own bar line")
     ap.add_argument("--keys", type=keys_of, metavar="K,K,...",
                     help="only try these keys, in semitones from the printed one, as the check's transpose: "
                          "--keys=-3,-2,-1,0,1,2,3 (with =, since the list starts with a minus); default all 12. It limits "
@@ -969,6 +1031,11 @@ def main() -> None:
         # is laid out in the sung order, and the rest runs as for one pass of it.
         timing, M1, (rests, free) = in_form(a.form, timing, M1, np.stack([rests, free]), lambda m: ap.error(m))
         dur, frames = timing["duration"], M1.shape[1]
+    if a.bars:
+        try:
+            given = given_bars(a.bars, a.form, a.verses, [m for _, m, b in timing["points"] if b == 0.0] * a.verses, a.start, duration)
+        except Unfit as e:
+            sys.exit(f"--bars: {e}")
     # The score's own rests before its first and after its last note: the singing starts and ends
     # on notes, so those rests are left out of the line-up and put before and after it.
     head, tail = score_edges(rests)
@@ -1067,10 +1134,31 @@ def main() -> None:
     # Only after steady(): in an unclear bar the line-up is no witness to where a short pause belongs.
     kept += short_pauses(db, times, at_score, rests, dur)
     times = one_tempo(times, at_score, bar_at, kept, smooth(A_all), smooth(score_m), dur)
+    song_end = at(a.verses - 1, dur)
+    if a.bars:
+        own, own_end = times, song_end
+        lines, song_end = given
+        try:
+            times = onto_bars(times, [*at_score, a.verses * dur], bar_at, [marks[i][0] for i in bar_at], sings,
+                              [*pause_spans, *breaths], lines, song_end, own_end)
+        except Unfit as e:
+            sys.exit(f"--bars: {e}")
     points = [[round(max(0.0, t - a.lead), 3), m, b] for t, (m, b) in zip(times, marks)]
     bars = [p[0] for p in points if p[2] == 0.0]
-    lengths = list(np.diff(bars)) + [at(a.verses - 1, dur) - a.lead - bars[-1]]  # the last bar runs to the song's end
+    lengths = list(np.diff(bars)) + [song_end - a.lead - bars[-1]]  # the last bar runs to the song's end
+    if a.bars:
+        # What is written, after the stops, the beats and the lead: the given times rose, but this may not.
+        long = np.diff([at_score[i] for i in bar_at] + [a.verses * dur]) > 0
+        bad = next((i for i, (x, y) in enumerate(zip(points, points[1:] + [[duration, 0, 0]])) if y[0] < x[0]), None)
+        bad = bad if bad is not None else next((bar_at[k] for k, x in enumerate(lengths) if long[k] and x <= 0), None)
+        if bad is not None:
+            sys.exit(f"--bars: the times do not rise after bar {points[bad][1] + 1} ({points[bad][0]:.1f} s)")
     say("bar lengths (s):", " ".join(f"{x:.2f}" for x in lengths))
+    far = [(k, 0) for k, i in enumerate(bar_at) if a.bars and abs(times[i] - own[i]) > 1]
+    if far:
+        say("listen: the given times are over 1 s from the line-up's own at", ", ".join(
+            f"bar {marks[bar_at[x]][0] + 1} ({bars[x]:.0f} s)" + (f" to {marks[bar_at[y - 1]][0] + 1}" if y - x > 1 else "")
+            for x, y in spans_of(far)))
     checked = list(np.diff(matched)) + [at(a.verses - 1, dur) - a.lead - matched[-1]]
     starts = [s for s, m, b in timing["points"] if b == 0.0]
     score_lengths = (list(np.diff(starts)) + [dur - starts[-1]]) * a.verses
@@ -1099,7 +1187,8 @@ def main() -> None:
            "song_prefix": a.song_prefix,
            "check": {"cost": round(cost_sum / cost_frames, 4), "transpose": transpose,
                      "sung": [round(sung_from, 2), round(sung_to, 2)], "verses": a.verses, "form": a.form,
-                     "bar_lengths": [round(float(x), 2) for x in lengths], "said": said}}
+                     "bar_lengths": [round(float(x), 2) for x in lengths], "said": said,
+                     **({"given_bars": True} if a.bars else {})}}
     with open(os.path.join(a.out, "timing.json"), "w") as f:
         json.dump(out, f)
     if a.no_audio:
@@ -1214,7 +1303,6 @@ def table_main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    import sys
     if sys.argv[1:2] == ["table"]:
         table_main(sys.argv[2:])
     else:

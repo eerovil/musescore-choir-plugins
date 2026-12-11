@@ -14,14 +14,15 @@ Three ears hear the same concert: "trained" (the network trained on our recordin
 same network as it was published) and "rules" (plain chroma). All get the hints: without them the other
 two got the verses wrong themselves and marked right songs ASK (eeron-omat-taskit#425). Out: [{ear: [row, ...]}, one per order], a row being
 {slug, key, start, end, sung_to, form (the bars sung, as align.py's --form), cost, bars: [[seconds, bar number, index in the score's playing order]]}, start
-None when the song got no place. About a minute a concert on a graphics card."""
+None when the song got no place. With "fine": ["trained"] in the job, that ear's rows also have "given", fine.py's bar times as
+align.py's --bars reads them. About a minute a concert on a graphics card."""
 import json, os, sys
 import numpy as np
 import numba as nb
 import pretty_midi
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ear
+import ear, fine
 from ear import FPS, pool
 
 KEYS = range(-3, 4)  # semitones from the printed key
@@ -407,8 +408,11 @@ def place(songs, order, heard, usual, hints={}):
 def main(job, out):
     j = json.load(open(job)); y = ear.audio(j["audio"]); chroma, db, fl = ear.sound(y); got = [{} for _ in j["orders"]]
     for name in ("trained", "untrained", "rules"):
-        X = chroma if name == "rules" else ear.notes(j["weights"][name], y); n = min(len(X), len(db))
-        for order, g in zip(j["orders"], got): g[name] = place(j["songs"], order, (X[:n], db[:n], fl[:n]), j["usual"], j["hints"])
+        F = None if name == "rules" else ear.notes(j["weights"][name], y, k=fine.POOL)
+        X = chroma if F is None else pool(F, ear.POOL // fine.POOL); n = min(len(X), len(db))
+        for order, g in zip(j["orders"], got):
+            g[name] = place(j["songs"], order, (X[:n], db[:n], fl[:n]), j["usual"], j["hints"])
+            if name in j.get("fine", []): g[name] = [fine.added(j["songs"], r, F) for r in g[name]]
         print(name, "done", flush=True)
     with open(out + ".part", "w") as f: json.dump(got, f)
     os.replace(out + ".part", out)
