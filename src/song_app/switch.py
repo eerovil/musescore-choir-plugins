@@ -110,9 +110,11 @@ def outcome(op: Dict, lists: Dict[str, str]) -> Dict[str, List[str]]:
     return out
 
 
-def send(client: Cloudflare, op: Dict) -> None:
-    """Make the switch, and read the rows to know that it happened. Raises ``Changed`` when the
-    site was not as read, ``PublishError`` when nothing moved for another reason."""
+def send(client: Cloudflare, op: Dict) -> List[str]:
+    """Make the switch, and read the rows to know that it happened. Gives the lists that serve
+    the new version now: one published again right after the switch is left out. Raises
+    ``Changed`` when the site was not as read, ``PublishError`` when nothing moved for another
+    reason."""
     failed = None
     try:
         client.batch(statements(op))
@@ -121,7 +123,7 @@ def send(client: Cloudflare, op: Dict) -> None:
     lists = publish.site_lists(client, op["slug"])
     went = outcome(op, lists)
     if went["new"] or (failed is None and not went["old"]):
-        return
+        return went["new"]
     added = [c for c in lists if c not in op["lists"]] if op["every_list"] else []
     if went["other"] or added:
         raise Changed("the song was published, moved or removed on the site meanwhile ("

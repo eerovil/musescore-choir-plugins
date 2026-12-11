@@ -251,7 +251,7 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
             switch.version_files(client, version["prefix"])
         switch.save(folder, op)
         try:
-            switch.send(client, op)
+            went = switch.send(client, op)
             break
         except switch.Changed as e:
             if not e.recordings_only or attempt == TRIES:
@@ -259,11 +259,15 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
             log(f"{e}. Reading them again.")
             recordings = switch.read_recordings(client, a.slug, prefixes(rows))
             check(recordings)
-    keep_records(op, list(rows))
+    keep_records(op, went)
     switch.save(folder, {**op, "settled": "done"})
-    for choir in rows:
+    for choir in went:
         run_record.choir_outcome(choir, "published")
-    log(f"{', '.join(rows)}: switched, with {len(recordings)} recordings")
+    moved_on = [c for c in rows if c not in went]
+    if moved_on:
+        log(f"{', '.join(moved_on)}: another version was published right after the switch; "
+            "its record is left alone.")
+    log(f"{', '.join(went) or 'no list'}: switched, with {len(recordings)} recordings")
 
 
 def add(a, run_record, client, out):

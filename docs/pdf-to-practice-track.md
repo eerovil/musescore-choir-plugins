@@ -284,6 +284,8 @@ tempo, and then:
 - It takes the part names, shared staves, title, credits and voices from the site.
 - It stops, changing nothing, when bars, their lengths or tempo differ from the version on the site,
   or when a bar is played another number of times than it has lines of words.
+  A song that writes one verse's round out as bars of its own changes its bar count, so it is
+  refused: lining its recordings up again for that is a separate part (eeron-omat-taskit#440).
 - Notes added or changed for a later verse (its own rhythm, in the same bars) stop it on an
   `ASK: <list>, the notes:` line, with each recording of that list: check that verse 1's notes are
   as they were and listen to the recordings with the new score, then run again with `--asked`.

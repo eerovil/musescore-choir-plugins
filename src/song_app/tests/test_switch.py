@@ -74,13 +74,18 @@ def plan(site, only=()):
 
 
 def test_every_list_and_its_recordings_move_together(site):
-    switch.send(client_of(site), plan(site))
+    assert switch.send(client_of(site), plan(site)) == ["jm", "testi"]
     assert site.prefixes() == {"jm": "jm/new/", "testi": "testi/new/"}
     assert site.lined_up() == {"jm/kevat": "jm/new/", "jm/vanha": "jm/older/", "testi/koe": "testi/new/"}
     title, composer, duration, parts = site.db.execute(
         "SELECT title, composer, duration, parts FROM songs WHERE choir = 'jm' AND slug = 'laulu'").fetchone()
     assert (title, composer, duration, json.loads(parts)[0]["sung"]) == ("Laulu", "C", 20, True)
     assert site.db.execute("SELECT song_prefix FROM recordings WHERE slug = 'toinen'").fetchall() == [("jm/old/",)]
+
+
+def test_a_list_published_again_right_after_the_switch_is_not_told_as_switched(site):
+    site.after = lambda: (site.song("testi", "testi/newer/"), site.db.commit())
+    assert switch.send(client_of(site), plan(site)) == ["jm"]
 
 
 def test_only_one_list_moves_and_the_others_are_not_looked_at(site):
