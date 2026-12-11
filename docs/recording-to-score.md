@@ -90,7 +90,8 @@ own copy of the site with its Cloudflare keys ([SETUP.md](../SETUP.md), section 
 4. **Open the song on the site**, choose the recording under Säädöt › Ääni, and check that the score follows it.
 
 Publishing with the same id again replaces the recording. Publishing the song's score again hides its recordings
-until each is lined up with the new score and published again.
+until each is lined up with the new score and published again. To give a song missing verses, use `add_verses.py`
+(`docs/pdf-to-practice-track.md`, step 8): it keeps the recordings.
 
 ## How well it works
 

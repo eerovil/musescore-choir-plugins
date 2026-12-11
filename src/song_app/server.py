@@ -2448,6 +2448,9 @@ def _run_publish(slug: str, choir: str, config: "publish.Config",
     song = _require(slug)
     log = lambda m: _job_emit(slug, "publish", m)
     try:
+        client = publish.Cloudflare(config)
+        # Before anything is built: the row is written only while the site still says this (#530).
+        lists = publish.site_lists(client, song.slug)
         cleaned = song.cleaned_path()
         settings = song.data.get("publish") or {}
         bpm = None if pipeline.has_opening_tempo(cleaned) \
@@ -2467,7 +2470,7 @@ def _run_publish(slug: str, choir: str, config: "publish.Config",
                 slot.check()
             record = publish.publish(
                 slug=song.slug, title=song.name, choir=choir, bundle=bundle,
-                client=publish.Cloudflare(config), credits=credits,
+                client=client, credits=credits, lists=lists,
                 choirs=choirs,
                 places=settings.get("places") or [], log=log,
                 piano_over_sung=piano_over_sung)
@@ -2477,7 +2480,8 @@ def _run_publish(slug: str, choir: str, config: "publish.Config",
             pub = song.data.setdefault("publish", {})
             sites = publish.records(pub)
             if record.pop("live", True):
-                staging = [c["id"] for c in (choirs or []) if c.get("staging")]
+                staging = [c["id"] for c in (choirs or [])
+                           if c.get("staging") and c["id"] not in lists]
                 for gone in publish.replaced(choir, sites, staging):
                     del sites[gone]
                 sites[choir] = record

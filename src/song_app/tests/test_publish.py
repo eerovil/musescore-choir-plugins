@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -37,6 +38,11 @@ SITE_CHOIRS = """CREATE TABLE choirs (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, public INTEGER NOT NULL DEFAULT 0)"""
 # Migration 0007 (stemmanauhat-cf#73): the test list.
 SITE_STAGING = "ALTER TABLE choirs ADD COLUMN staging INTEGER NOT NULL DEFAULT 0"
+# Migration 0011: the concert recordings.
+SITE_RECORDINGS = """CREATE TABLE recordings (
+  choir TEXT NOT NULL, slug TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, recorded_on TEXT,
+  song_prefix TEXT NOT NULL, prefix TEXT NOT NULL, content TEXT NOT NULL, duration REAL NOT NULL,
+  published_at TEXT NOT NULL, PRIMARY KEY (choir, slug, id))"""
 SEEDED = [("jm", "Joensuun Mieslaulajat", 0), ("naiskuoro", "Naiskuoro", 0),
           ("public", "Esittely", 1)]
 
@@ -60,6 +66,7 @@ class FakeCloudflare:
         # site owns the table, and a publish no longer creates it.
         self.db.execute(SITE_SONGS)
         self.db.execute(SITE_CHOIRS)
+        self.db.execute(SITE_RECORDINGS)
         self.db.executemany("INSERT INTO choirs (id, name, public) VALUES (?, ?, ?)",
                             [c[:3] for c in choirs])
         if staging:
@@ -68,6 +75,9 @@ class FakeCloudflare:
                                 [c[:1] for c in choirs if c[3:] == (1,)])
         self.calls = []
         self.fail_on = fail_on
+        # the live app's threads share this one connection: a query's savepoint must not
+        # interleave with another's
+        self.lock = threading.RLock()
 
     def __call__(self, request, timeout=None):
         url = urllib.parse.urlparse(request.full_url)
@@ -107,17 +117,27 @@ class FakeCloudflare:
                 "result_info": {"is_truncated": more, "cursor": str(start + 2) if more else ""},
             }).encode())
         if path == "/d1/database/db1/query" and method == "POST":
-            body = json.loads(request.data)
-            try:
-                rows = self.db.execute(body["sql"], body["params"]).fetchall()
-            except sqlite3.OperationalError as exc:
-                raise urllib.error.HTTPError(
-                    request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
-                        {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))
-            self.db.commit()
-            return _Reply(json.dumps({"success": True,
-                                      "result": [{"results": rows}]}).encode())
+            with self.lock:
+                return self._query(request)
         raise AssertionError(f"unexpected call {method} {path}")
+
+    def _query(self, request):
+        body = json.loads(request.data)
+        # a batch is one transaction, as D1's is: all of it or none, and only it
+        self.db.execute("SAVEPOINT query")
+        try:
+            rows = [self.db.execute(q["sql"], q["params"]).fetchall()
+                    for q in body.get("batch") or [body]][-1]
+            self.db.execute("RELEASE query")
+        except sqlite3.OperationalError as exc:
+            self.db.execute("ROLLBACK TO query")
+            self.db.execute("RELEASE query")
+            raise urllib.error.HTTPError(
+                request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
+                    {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))
+        self.db.commit()
+        return _Reply(json.dumps({"success": True,
+                                  "result": [{"results": rows}]}).encode())
 
     def listed(self, choir):
         return self.db.execute("SELECT slug, title, prefix, parts FROM songs "

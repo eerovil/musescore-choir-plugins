@@ -142,3 +142,18 @@ terms forbid re-hosting them, so `UFR_DIR` in `.env` points at a downloaded pack
 and a folder per voice); `scripts/install-singer.sh <the zip>` runs `src/sing_song/ufr_pack.py`,
 which copies the files `sing_ufr.py` reads into `core/`, `dsdur/` and `tiger/` and sets `UFR_DIR`.
 The singer is not deterministic: two runs are two takes.
+
+### Missing verses (`src/sing_song/add_verses.py`, #530)
+
+The way to use it is step 8 of `docs/pdf-to-practice-track.md`. What holds it together:
+
+- It works on a copy in a temporary folder of its own (outside `--out`, removed when the run
+  ends, so no file under `--out` is taken for its own by name), takes the song's run lock, and builds and sings through
+  `main.py`'s own functions (`bundle_from`, `sing_bundle`, `made_bundle`).
+- The switch is one D1 batch (`src/song_app/switch.py`). It is written down first, under the song's
+  progress folder (`switches/`) and in R2 under `switches/<version's prefix>`, which the site never serves, so the next run can tell
+  whether a switch went through when its answer was lost. Nothing is ever sent twice.
+- A publish and a switch cannot undo each other: each names the versions it read, and the later one
+  is refused if they changed (`publish.SAME_LISTS`, `switch.GUARD`).
+- `--back` copies the earlier version's files into a fresh folder, as the site's cleanup may remove
+  the old one, and moves the recordings there.

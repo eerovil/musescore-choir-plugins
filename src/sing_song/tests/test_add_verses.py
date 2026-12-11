@@ -1,0 +1,345 @@
+"""add_verses.py from the site's old version to the new one and back (#530). MuseScore and the
+singer are stood in for; the site is publish's own fake, with D1 as a real SQLite."""
+import json
+import os
+import unicodedata
+
+import pytest
+
+from src.score_export.tests.test_verses import TWICE, clock, music
+from src.sing_song import add_verses, main as sing_song
+from src.song_app import publish, state, switch
+from src.song_app.tests.test_publish import CONFIG
+from src.song_app.tests.test_switch import Site
+
+PARTS = [{"name": "T1", "file": "parts/1-T1.mp3", "sung": True, "voice": "REMY"}]
+ONCE, THRICE = clock(0, 1, 2), clock(0, 1, 0, 1, 0, 1, 2)
+OLD = "songs/jm/laulu/20260101T000000Z/"
+
+
+def score(lines):
+    bar = "<Measure><voice><Chord>" + "".join(
+        f"<Lyrics><no>{n}</no><text>la</text></Lyrics>" for n in range(lines)) + "</Chord></voice></Measure>"
+    one = "<Measure><voice><Chord><Lyrics><text>la</text></Lyrics></Chord></voice></Measure>"
+    return (f"<museScore><Score><Part><Staff id='1'/><trackName>T1</trackName></Part><Staff id='1'>"
+            f"{bar}{bar}{one}</Staff></Score></museScore>")
+
+
+class World:
+    """One song, sung, on the jm list with one concert recording that sings two verses."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.site, self.out, self.sung = Site(), str(tmp_path / "out"), 0
+        self.new = {"xml": music(words=2), "timing": TWICE}
+        self.live("jm", OLD)
+        self.recording("kevat", TWICE)
+        songs = tmp_path / "songs"
+        (songs / "laulu").mkdir(parents=True)
+        self.cleaned = songs / "laulu" / "c.mscx"
+        self.cleaned.write_text(score(2))
+        (songs / "laulu" / "language.json").write_text('{"language": "fi"}')
+        (songs / "laulu" / ".song.json").write_text(json.dumps(
+            {"slug": "laulu", "name": "Laulu", "cleaned": "c.mscx",
+             "publish": {"sites": {"jm": {"choir": "jm", "prefix": OLD, "version": "old", "note": "first"}}}}))
+        monkeypatch.setattr(state, "SONGS_DIR", str(songs))
+        monkeypatch.setattr(sing_song, "site_client", lambda: publish.Cloudflare(CONFIG, self.site))
+        monkeypatch.setattr(sing_song, "find_singer", lambda: ("python", "ufr"))
+        monkeypatch.setattr(sing_song, "bundle_from", self.build)
+        monkeypatch.setattr(sing_song, "sing_bundle", self.sing)
+
+    def live(self, choir, prefix, xml=None, timing=ONCE):
+        self.site.song(choir, prefix)
+        self.site.db.execute("UPDATE songs SET parts = ? WHERE choir = ?", [json.dumps(PARTS), choir])
+        self.site.db.commit()
+        for name, data in (("score.musicxml", xml or music()), ("timing.json", json.dumps(timing).encode()),
+                           ("score.mid", b"midi"), ("parts/1-T1.mp3", b"old voice"),
+                           ("manifest.json", json.dumps({"version": "old", "parts": PARTS}).encode())):
+            self.site.objects[prefix + name] = data
+
+    def recording(self, id, timing, content="aa", song_prefix=OLD):
+        self.site.recording("jm", id, song_prefix, content)
+        self.site.objects[f"recordings/jm/laulu/{id}/{content}/timing.json"] = json.dumps(timing).encode()
+
+    def build(self, cleaned, data, slug, title, out, folded, names, staff_groups):
+        with open(os.path.join(out, "score.musicxml"), "wb") as f:
+            f.write(self.new["xml"])
+        with open(os.path.join(out, "timing.json"), "w") as f:
+            json.dump(self.new["timing"], f)
+        with open(os.path.join(out, "score.mid"), "wb") as f:
+            f.write(b"midi")
+        return {"slug": slug, "title": title, "parts": [{"name": n} for n in names],
+                "duration": self.new["timing"]["duration"]}, None
+
+    def sing(self, a, run_record, manifest, cleaned, out, work, voices, lang, groups, pronounce):
+        self.sung += 1
+        self.pronounce = pronounce
+        self.read = {p: open(p).read() for p in pronounce.get("CHOIR_WORDS", "").split(os.pathsep) if p}
+        assert voices == [sing_song.LOW] and lang == "fi"
+        os.makedirs(os.path.join(out, "parts"), exist_ok=True)
+        with open(os.path.join(out, "parts", "1-T1.mp3"), "wb") as f:
+            f.write(b"new voice")
+        manifest["sung"] = True
+        for part, (_, credit) in zip(manifest["parts"], voices):
+            part["voice"] = credit
+
+    def run(self, *args):
+        add_verses.main(["laulu", "--out", self.out, *args])
+
+    def stops(self, *args):
+        before = self.site.prefixes(), self.site.lined_up()
+        with pytest.raises(SystemExit) as caught:
+            self.run(*args)
+        assert (self.site.prefixes(), self.site.lined_up()) == before
+        return caught.value.code
+
+    def record(self, choir="jm"):
+        return publish.records(state.load("laulu").data["publish"]).get(choir)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    return World(tmp_path, monkeypatch)
+
+
+def test_the_song_is_sung_again_and_its_recording_follows_it(world):
+    world.run()
+    live = world.site.prefixes()["jm"]
+    assert live != OLD and world.site.lined_up() == {"jm/kevat": live}
+    assert world.site.objects[live + "parts/1-T1.mp3"] == b"new voice"
+    parts, title, composer = world.site.db.execute("SELECT parts, title, composer FROM songs").fetchone()
+    assert (json.loads(parts), title, composer) == (PARTS, "Laulu", "C")
+    assert world.record()["prefix"] == live and world.record()["language"] == "fi"
+
+
+def test_a_dry_run_says_what_would_change_and_changes_nothing(world, capsys):
+    objects = dict(world.site.objects)
+    world.run("--dry-run")
+    assert world.site.prefixes() == {"jm": OLD} and world.site.objects == objects and world.sung == 0
+    assert world.record()["note"] == "first"
+    said = capsys.readouterr().out
+    assert "times played 1: bars 3; times played 2: bars 1-2" in said and "jm: kevat" in said
+
+
+def test_a_second_run_of_the_same_score_has_nothing_to_do(world, capsys):
+    world.run()
+    live = world.site.prefixes()
+    world.run()
+    assert world.site.prefixes() == live and world.sung == 1 and "nothing to do" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("new, lines, said", [
+    ({"timing": clock(0, 1, 0, 1, 2, seconds=2.2)}, 2, "another tempo"),
+    ({}, 3, "words on lines 1, 2, 3, but played 2 times"),
+])
+def test_a_score_that_does_not_fit_is_refused_before_singing(world, new, lines, said):
+    world.new.update(new)
+    world.cleaned.write_text(score(lines))
+    assert said in world.stops() and world.sung == 0
+
+
+def test_other_notes_in_the_same_bars_are_asked_about_with_each_recording(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    assert world.stops() == add_verses.EXIT_ASK and world.sung == 0
+    said = capsys.readouterr().out
+    assert "ASK: jm, the notes: T1, bars 3: other notes" in said
+    assert "ASK: jm, kevat: the notes changed. Does it still sing with the score?" in said
+    world.run("--asked")
+    assert world.site.lined_up() == {"jm/kevat": world.site.prefixes()["jm"]}
+
+
+def test_a_recording_that_sings_fewer_verses_is_asked_about_first(world, capsys):
+    world.recording("kevat", ONCE)
+    assert world.stops("--asked") == add_verses.EXIT_ASK      # --asked alone is no yes to what nobody saw
+    assert world.sung == 0 and "ASK: jm, kevat: sings bars 1-2 fewer times" in capsys.readouterr().out
+    world.recording("syksy", ONCE)
+    assert world.stops("--asked") == add_verses.EXIT_ASK      # one more than was shown
+    world.run("--asked")
+    live = world.site.prefixes()["jm"]
+    assert world.site.lined_up() == {"jm/kevat": live, "jm/syksy": live}
+
+
+def test_a_recording_added_while_singing_comes_along_without_singing_again(world):
+    added = []
+
+    def add():
+        if not added:
+            added.append(1)
+            world.recording("syksy", TWICE)
+    world.site.before = add
+    world.run()
+    live = world.site.prefixes()["jm"]
+    assert world.site.lined_up() == {"jm/kevat": live, "jm/syksy": live} and world.sung == 1
+
+
+def test_a_publish_while_singing_stops_the_switch(world):
+    world.site.before = lambda: world.site.song("jm", "songs/jm/laulu/elsewhere/")
+    with pytest.raises(SystemExit, match="meanwhile"):
+        world.run()
+    assert world.site.prefixes() == {"jm": "songs/jm/laulu/elsewhere/"}
+    assert world.site.lined_up() == {"jm/kevat": OLD} and world.record()["note"] == "first"
+
+
+def test_a_run_killed_right_after_the_switch_is_finished_by_the_next_one(world, monkeypatch):
+    def killed(op, choirs):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(add_verses, "keep_records", killed)
+        with pytest.raises(KeyboardInterrupt):
+            world.run()
+    live = world.site.prefixes()["jm"]
+    assert world.record()["prefix"] == OLD
+    world.run()
+    assert world.record()["prefix"] == live == world.site.prefixes()["jm"] and world.sung == 1
+
+
+def test_back_brings_the_earlier_version_and_its_recordings(world):
+    world.recording("kevat", THRICE)
+    world.stops()
+    world.run("--asked")
+    world.run("--back")                                       # what came along needs no second yes
+    live = world.site.prefixes()["jm"]
+    assert live != OLD and world.site.objects[live + "parts/1-T1.mp3"] == b"old voice"
+    assert world.site.lined_up() == {"jm/kevat": live}
+    duration, = world.site.db.execute("SELECT duration FROM songs").fetchone()
+    assert duration == 10 and (world.record()["note"], world.record()["prefix"]) == ("first", live)
+    assert "already back" in world.stops("--back")
+    assert world.stops("--asked", "--resume") == add_verses.EXIT_ASK   # the yes was to another live version
+    world.run("--asked", "--resume")                          # and the new verses can come again
+    assert world.site.objects[world.site.prefixes()["jm"] + "parts/1-T1.mp3"] == b"new voice"
+
+
+def test_back_asks_about_a_recording_made_for_the_new_version(world):
+    world.live("jm", OLD, music(words=2), TWICE)              # the earlier version has verses too
+    world.new = {"xml": music(words=3), "timing": THRICE}
+    world.cleaned.write_text(score(3))
+    world.stops()
+    world.run("--asked")
+    world.recording("syksy", THRICE, song_prefix=world.site.prefixes()["jm"])
+    assert world.stops("--back") == add_verses.EXIT_ASK
+    world.run("--back", "--asked")
+    assert set(world.site.lined_up().values()) == {world.site.prefixes()["jm"]}
+
+
+def test_back_refuses_a_version_it_did_not_make_or_whose_files_are_gone(world):
+    assert "not made by this command" in world.stops("--back")
+    world.run()
+    del world.site.objects[OLD + "parts/1-T1.mp3"]
+    assert "is gone" in world.stops("--back")
+
+
+def test_every_list_moves_unless_one_is_named(world):
+    world.live("testi", "songs/testi/laulu/old/")
+    world.run("--only", "testi")
+    assert world.site.prefixes()["jm"] == OLD and world.site.prefixes()["testi"] != "songs/testi/laulu/old/"
+    world.run("--resume")
+    now = world.site.prefixes()
+    assert now["jm"] != OLD and world.site.lined_up()["jm/kevat"] == now["jm"]
+
+
+def test_lists_with_other_voices_are_not_done_together(world):
+    world.live("testi", "songs/testi/laulu/old/")
+    world.site.db.execute("UPDATE songs SET parts = ? WHERE choir = 'testi'",
+                          [json.dumps([{**PARTS[0], "voice": "LYSE"}])])
+    world.site.db.commit()
+    assert "--only" in world.stops()
+
+
+def test_a_song_whose_language_was_changed_is_refused(world):
+    with state.song_lock("laulu"):
+        song = state.load("laulu")
+        song.data["publish"]["sites"]["jm"]["language"] = "sv"
+        song.save()
+    assert "is sung in" in world.stops()
+
+
+def test_another_run_of_the_song_is_waited_for(world):
+    from src.sing_song import progress
+    held = progress.run_lock("laulu")
+    assert world.stops() == sing_song.EXIT_ANOTHER_RUN
+    os.close(held)
+
+
+def test_the_operation_is_kept_where_the_site_serves_none_of_it(world):
+    world.run()
+    new = world.site.prefixes()["jm"]
+    op = switch.made_by(publish.Cloudflare(CONFIG, world.site), "jm", "laulu", new)
+    assert op["lists"]["jm"]["old"]["prefix"] == OLD and op["recordings"][0]["id"] == "kevat"
+    assert not [k for k in world.site.objects if k.startswith("songs/") and k.endswith(switch.FILE)]
+
+
+def test_a_yes_to_changed_notes_is_asked_again_when_the_list_was_published_again(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    assert world.stops() == add_verses.EXIT_ASK
+    world.live("jm", "songs/jm/laulu/20260202T000000Z/", music("CDG"))   # other notes, the same question
+    assert world.stops("--asked") == add_verses.EXIT_ASK and world.sung == 0
+
+
+def test_back_asks_about_a_later_recording_made_against_other_notes(world, capsys):
+    world.new["xml"] = music("CDF", words=2)
+    world.stops()
+    world.run("--asked")
+    world.recording("syksy", ONCE, content="bb", song_prefix=world.site.prefixes()["jm"])   # its rounds fit
+    capsys.readouterr()
+    assert world.stops("--back") == add_verses.EXIT_ASK
+    assert "ASK: jm, syksy: the notes changed. Does it still sing with the earlier score?" in capsys.readouterr().out
+    world.run("--back", "--asked")
+    assert set(world.site.lined_up().values()) == {world.site.prefixes()["jm"]}
+
+
+def test_the_singer_reads_a_copy_of_the_choirs_readings_taken_once(world, monkeypatch, tmp_path):
+    words = tmp_path / "jm.json"
+    words.write_text('{"hodie": "hoe dee ay"}')
+    monkeypatch.setattr(sing_song, "pronounce_env", lambda slug, choirs: {"SONG_PRONOUNCE": "x",
+                                                                          "CHOIR_WORDS": str(words)})
+    world.run()
+    copy, = world.pronounce["CHOIR_WORDS"].split(os.pathsep)
+    assert copy != str(words) and json.loads(world.read[copy]) == {"hodie": "hoe dee ay"}
+    assert os.path.dirname(world.pronounce["SONG_PRONOUNCE"]) == os.path.dirname(copy)
+    assert not copy.startswith(world.out) and not os.path.exists(copy)   # the run's own, gone after
+
+
+def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monkeypatch):
+    monkeypatch.setattr(sing_song, "part_clefs", lambda score, n: [None] * n)
+    parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}, {"name": "Solo", "voice": "REMY"}]
+    # a Solo with no clef to go by would stop the run, but the site names its voice
+    assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_no_file_under_out_is_taken_for_the_runs_own_by_its_name(world, args):
+    mine = {}
+    for name in ("cleaned.mscx", "language.json", add_verses.song_places.FILE, "choir-words-0.json", "keep"):
+        mine[os.path.join(world.out, "input", name)] = f"mine: {name}"
+    os.makedirs(os.path.join(world.out, "input"))
+    for path, text in mine.items():
+        with open(path, "w") as f:
+            f.write(text)
+    world.run(*args)
+    for path, text in mine.items():
+        with open(path) as f:
+            assert f.read() == text
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_the_runs_copy_is_gone_when_it_ends_and_after_a_stop(world, monkeypatch, tmp_path, args):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(add_verses.tempfile, "tempdir", str(temp))
+    world.run(*args)
+    assert list(temp.iterdir()) == []
+    world.new["timing"] = ONCE    # fewer rounds than lines: it stops
+    world.cleaned.write_text(score(3))
+    with pytest.raises(SystemExit):
+        world.run(*args)
+    assert list(temp.iterdir()) == []
+
+
+def test_a_cleaned_score_saved_with_a_decomposed_name_is_found(world):
+    name = unicodedata.normalize("NFC", "kevät.mscx")
+    world.cleaned.rename(world.cleaned.with_name(name))
+    path = world.cleaned.parent / ".song.json"
+    data = json.loads(path.read_text())
+    data["cleaned"] = unicodedata.normalize("NFD", name)
+    path.write_text(json.dumps(data))
+    world.run()
+    assert world.site.prefixes()["jm"] != OLD

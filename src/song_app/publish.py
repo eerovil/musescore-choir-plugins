@@ -66,13 +66,24 @@ DEFAULT_BPM = 80
 # 0004), and the manifest carries the ones that are set.
 CREDITS = ("composer", "lyricist", "arranger")
 
+# The song's lists on the site are exactly the ones in the JSON parameter after the slug,
+# [{"choir", "prefix"}]: none added, gone or republished (#530).
+SAME_LISTS = (
+    "(SELECT COUNT(*) FROM songs WHERE slug = ?{slug}) = json_array_length(?{lists}) "
+    "AND NOT EXISTS (SELECT 1 FROM json_each(?{lists}) w WHERE NOT EXISTS ("
+    "SELECT 1 FROM songs s WHERE s.slug = ?{slug} AND s.choir = json_extract(w.value, '$.choir') "
+    "AND s.prefix = json_extract(w.value, '$.prefix')))")
+
+# Written only while the song's lists are as they were when the publish's job began, checked in
+# the same statement, so a publish that was already on its way never undoes a newer one.
 UPSERT = ("INSERT INTO songs (choir, slug, title, prefix, parts, duration, published_at, "
-          "composer, lyricist, arranger) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+          "composer, lyricist, arranger) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 "
+          "WHERE " + SAME_LISTS.format(slug=2, lists=11) + " "
           "ON CONFLICT (choir, slug) DO UPDATE SET "
           "title = excluded.title, prefix = excluded.prefix, parts = excluded.parts, "
           "duration = excluded.duration, published_at = excluded.published_at, "
           "composer = excluded.composer, lyricist = excluded.lyricist, "
-          "arranger = excluded.arranger")
+          "arranger = excluded.arranger RETURNING prefix")
 
 
 UNSAFE_IN_FILE = re.compile(r"[/\\?#%]")
@@ -105,6 +116,16 @@ class SungOnSite(PublishError):
     def __init__(self, choir: str, message: Optional[str] = None):
         self.choir = choir
         super().__init__(message or sung_message(choir))
+
+
+class PublishedMeanwhile(PublishError):
+    """A publish refused: one of the song's lists changed on the site after its job began (#530)."""
+
+    def __init__(self, choir: str):
+        self.choir = choir
+        super().__init__(f"Not published to {choir}: this song was published, moved or removed on the "
+                         "site while this version was being made. Look at what is there now, then "
+                         "publish again.")
 
 
 def sung_message(choir: str) -> str:
@@ -312,7 +333,7 @@ def build_bundle(cleaned_path: str, out_dir: str, *, initial_bpm: Optional[int] 
     marks (#483), `[{"measure", "bpm", "off"}]`; a mark it does not name eases
     to three quarters (or five quarters) of its speed.
     """
-    from src.score_export import accidentals, musescore, score
+    from src.score_export import accidentals, musescore, score, verses
 
     if part_names is not None:
         count = len(score_parts(cleaned_path))
@@ -358,6 +379,8 @@ def build_bundle(cleaned_path: str, out_dir: str, *, initial_bpm: Optional[int] 
     mpos = musescore.run_musescore(source, os.path.join(out_dir, "score.mpos"))
     midi = musescore.run_musescore(source, os.path.join(out_dir, "score.mid"))
     clock = timing(source, mpos, midi)
+    for line in verses.unheard(verses.word_lines(source), verses.rounds(clock)):
+        log(f"Warning: a verse is written but not heard. {line}")
     if groups:
         bars = _musicxml_bars(musicxml)
         if bars != len(bar_lengths(source)):
@@ -441,10 +464,11 @@ class Cloudflare:
         self._open = opener or urllib.request.urlopen
 
     def _call(self, method: str, path: str, data: bytes = None,
-              content_type: str = "application/json") -> bytes:
+              content_type: str = "application/json", tries: Optional[int] = None) -> bytes:
+        tries = tries or TRIES
         url = f"{API}/accounts/{self.config.account_id}{path}"
         last = None
-        for attempt in range(TRIES):
+        for attempt in range(tries):
             request = urllib.request.Request(url, data=data, method=method, headers={
                 "Authorization": f"Bearer {self.config.api_token}",
                 "Content-Type": content_type})
@@ -458,7 +482,7 @@ class Cloudflare:
                     break
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last = f"{method} {path}: {exc}"
-            if attempt + 1 < TRIES:
+            if attempt + 1 < tries:
                 time.sleep(2 ** attempt)
         raise PublishError(last)
 
@@ -497,6 +521,17 @@ class Cloudflare:
         if not reply.get("success", False):
             raise PublishError(f"D1 refused the query: {_errors(body)}")
         return reply.get("result") or []
+
+    def batch(self, statements: Sequence[Tuple[str, Sequence]]) -> None:
+        """Run `statements` as one D1 transaction: when one fails, none has happened.
+
+        Sent once, never again by itself: an error may mean it was refused or only that the
+        answer was lost, and the caller reads the rows to know which."""
+        body = self._call("POST", f"/d1/database/{self.config.database_id}/query",
+                          json.dumps({"batch": [{"sql": sql, "params": list(params)}
+                                                for sql, params in statements]}).encode(), tries=1)
+        if not json.loads(body or b"{}").get("success", False):
+            raise PublishError(f"D1 refused the batch: {_errors(body)}")
 
 
 def _errors(body: bytes) -> str:
@@ -756,11 +791,25 @@ def replaced(choir: str, published: Dict[str, Dict],
     was published to ``joy-alumnit``), so publishing takes away only the test list
     (`staging`, #422): a fix tried out there leaves the song on its choirs' lists,
     and publishing to a choir takes it off the test list, since it is done.
-    Taking a song off a choir is done on the site.
+    Taking a song off a choir is done on the site. A test list whose row is still on the
+    site after the publish is left out of `staging` by the caller (#530).
     """
     if choir == PUBLIC or choir in staging:
         return []
     return [c for c in published if c in staging and c != choir]
+
+
+def site_lists(client: "Cloudflare", slug: str) -> Dict[str, str]:
+    """The lists the song is on now and the version each serves: {choir: prefix}."""
+    rows = _rows(client.query("SELECT choir, prefix FROM songs WHERE slug = ?", [slug]),
+                 ("choir", "prefix"))
+    return {row["choir"]: row["prefix"] for row in rows}
+
+
+def lists_param(lists: Dict[str, str]) -> str:
+    """`lists` as SAME_LISTS reads them."""
+    return json.dumps([{"choir": c, "prefix": p} for c, p in sorted(lists.items())],
+                      ensure_ascii=False)
 
 
 def live_row(client: "Cloudflare", choir: str, slug: str) -> Optional[Dict]:
@@ -786,10 +835,69 @@ def sung_on_site(client: "Cloudflare", choir: str, slug: str) -> bool:
     return row_is_sung(live_row(client, choir, slug))
 
 
+def new_version() -> str:
+    """A version folder's name. The time alone is not unique: two publishes in one second would
+    share a prefix, and one refused would then delete or overwrite the other's files."""
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
+
+
+def upload_version(client: Cloudflare, *, choir: str, slug: str, title: str, bundle: Bundle,
+                   credits: Optional[Dict[str, str]] = None, log: Logger = _noop) -> Dict:
+    """Put `bundle`'s files under a fresh version prefix. No row points at them yet.
+
+    Returns {"version", "prefix", "files", "parts", "duration", "credits"}, what the song's row
+    and the publish record say of it."""
+    version = new_version()
+    prefix = f"songs/{choir}/{slug}/{version}/"
+    parts = [{"name": name, **bundle.layout.get(name, {})} for name in bundle.parts]
+    if bundle.sung and set(bundle.sung) != set(bundle.parts):
+        raise PublishError("Every part needs its sung MP3, or none: "
+                           + ", ".join(n for n in bundle.parts if n not in bundle.sung) + ".")
+    sung_files = []
+    for index, part in enumerate(parts, 1):
+        if bundle.sung:
+            # The site plays parts/<n>-<Name>.mp3 as the part's "Laulu" (stemmanauhat-cf#36).
+            name = sung_file(index, part["name"])
+            sung_files.append((name, bundle.sung[part["name"]]["mp3"]))
+            part.update(file=name, sung=True)
+            if bundle.sung[part["name"]].get("voice"):
+                part["voice"] = bundle.sung[part["name"]]["voice"]
+    duration = bundle.timing.get("duration", 0.0)
+    named = {name: (credits or {}).get(name, "").strip() for name in CREDITS}
+    named = {name: text for name, text in named.items() if text}
+    manifest = {"slug": slug, "title": title, "choir": choir, "version": version,
+                "score": "score.musicxml", "timing": "timing.json", "midi": "score.mid",
+                "parts": parts, "duration": duration, **named}
+
+    uploads: List[Tuple[str, bytes, str]] = []
+    with open(bundle.musicxml, "rb") as f:
+        uploads.append(("score.musicxml", f.read(), "application/vnd.recordare.musicxml+xml"))
+    with open(bundle.midi, "rb") as f:
+        uploads.append(("score.mid", f.read(), "audio/midi"))
+    uploads.append(("timing.json", json.dumps(bundle.timing).encode(), "application/json"))
+    for name, path in sung_files:
+        with open(path, "rb") as f:
+            uploads.append((name, f.read(), "audio/mpeg"))
+    if bundle.sung and bundle.words:
+        with open(bundle.words, "rb") as f:
+            uploads.append(("words.json", f.read(), "application/json"))
+    uploads.append(("manifest.json", json.dumps(manifest, ensure_ascii=False).encode(),
+                    "application/json"))
+
+    for index, (name, data, kind) in enumerate(uploads, 1):
+        log(f"Uploading {name} ({len(data) // 1024} KB) — {index}/{len(uploads)}")
+        client.put(prefix + name, data, kind)
+
+    files = [prefix + name for name, _data, _kind in uploads]
+    return {"version": version, "prefix": prefix, "files": files, "parts": parts,
+            "duration": duration, "credits": named}
+
+
 def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudflare,
             credits: Optional[Dict[str, str]] = None,
             choirs: Optional[Sequence[Dict]] = None, places: Sequence[Dict] = (),
-            log: Logger = _noop, piano_over_sung: bool = False) -> Dict:
+            log: Logger = _noop, piano_over_sung: bool = False,
+            lists: Optional[Dict[str, str]] = None) -> Dict:
     """Upload `bundle` and register it for `choir`. Returns the record to keep.
 
     The files go under a fresh version prefix first; the D1 row is pointed at
@@ -812,36 +920,21 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
     uploads away. The record returned says whether its version is the one live
     (``live``): a caller saves it only then, since another publish may have
     written the row after this one.
+
+    `lists` is what ``site_lists`` said when the caller's job began, before it built or
+    sang anything. The row is written only while the site still says the same; otherwise
+    ``PublishedMeanwhile`` is raised (#530) and this publish's uploads are left for the
+    site's prune (eerovil/stemmanauhat-cf#184): the write's answer may have been lost.
+    It is changed in place to what this publish leaves, for the caller's next list.
+    Without it the lists are read here.
     """
+    if lists is None:
+        lists = site_lists(client, slug)
     listed = list(choirs) if choirs is not None else site_choirs(client)
     known = [c["id"] for c in listed]
     staging = [c["id"] for c in listed if c.get("staging")]
     if choir not in known:
         raise PublishError(f"Unknown choir {choir!r}; the site has {', '.join(known) or 'none'}.")
-    # The time alone is not unique: two publishes in one second would share a
-    # prefix, and one refused would then delete or overwrite the other's files.
-    version = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
-    prefix = f"songs/{choir}/{slug}/{version}/"
-    parts = [{"name": name, **bundle.layout.get(name, {})} for name in bundle.parts]
-    if bundle.sung and set(bundle.sung) != set(bundle.parts):
-        raise PublishError("Every part needs its sung MP3, or none: "
-                           + ", ".join(n for n in bundle.parts if n not in bundle.sung) + ".")
-    sung_files = []
-    for index, part in enumerate(parts, 1):
-        if bundle.sung:
-            # The site plays parts/<n>-<Name>.mp3 as the part's "Laulu" (stemmanauhat-cf#36).
-            name = sung_file(index, part["name"])
-            sung_files.append((name, bundle.sung[part["name"]]["mp3"]))
-            part.update(file=name, sung=True)
-            if bundle.sung[part["name"]].get("voice"):
-                part["voice"] = bundle.sung[part["name"]]["voice"]
-    duration = bundle.timing.get("duration", 0.0)
-    named = {name: (credits or {}).get(name, "").strip() for name in CREDITS}
-    named = {name: text for name, text in named.items() if text}
-    manifest = {"slug": slug, "title": title, "choir": choir, "version": version,
-                "score": "score.musicxml", "timing": "timing.json", "midi": "score.mid",
-                "parts": parts, "duration": duration, **named}
-
     tree = voice_tree(client)
     if tree is not None:
         unknown = {_norm(n) for n in unknown_names(tree, bundle.parts)}
@@ -851,26 +944,10 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
             log("Voice tree: " + ", ".join(_said(p) for p in places
                                            if _norm(str(p.get("name") or "")) in unknown))
 
-    uploads: List[Tuple[str, bytes, str]] = []
-    with open(bundle.musicxml, "rb") as f:
-        uploads.append(("score.musicxml", f.read(), "application/vnd.recordare.musicxml+xml"))
-    with open(bundle.midi, "rb") as f:
-        uploads.append(("score.mid", f.read(), "audio/midi"))
-    uploads.append(("timing.json", json.dumps(bundle.timing).encode(), "application/json"))
-    for name, path in sung_files:
-        with open(path, "rb") as f:
-            uploads.append((name, f.read(), "audio/mpeg"))
-    if bundle.sung and bundle.words:
-        with open(bundle.words, "rb") as f:
-            uploads.append(("words.json", f.read(), "application/json"))
-    uploads.append(("manifest.json", json.dumps(manifest, ensure_ascii=False).encode(),
-                    "application/json"))
-
-    for index, (name, data, kind) in enumerate(uploads, 1):
-        log(f"Uploading {name} ({len(data) // 1024} KB) — {index}/{len(uploads)}")
-        client.put(prefix + name, data, kind)
-
-    files = [prefix + name for name, _data, _kind in uploads]
+    version = upload_version(client, choir=choir, slug=slug, title=title, bundle=bundle,
+                             credits=credits, log=log)
+    prefix, files = version["prefix"], version["files"]
+    parts, duration, named = version["parts"], version["duration"], version["credits"]
     if not bundle.sung and not piano_over_sung:
         # Read right before the row is written: D1 is what the site serves, and a
         # sung publish from anywhere may have landed while this one was building.
@@ -882,14 +959,23 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
 
     log(f"Registering the song for {choir}")
     published_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    client.query(UPSERT, [choir, slug, title, prefix, json.dumps(parts, ensure_ascii=False),
-                          duration, published_at, *(named.get(name) for name in CREDITS)])
+    written = client.query(UPSERT, [choir, slug, title, prefix, json.dumps(parts, ensure_ascii=False),
+                                    duration, published_at, *(named.get(name) for name in CREDITS),
+                                    lists_param(lists)])
+    if not any(result.get("results") for result in written):
+        # Nothing written, or written by a first try whose answer was lost: the row says which.
+        # Its files stay either way: a try that went through and was replaced since may already
+        # have a recording lined up with it, and the site's prune retires an unused one (#184).
+        row = live_row(client, choir, slug)
+        if not row or row.get("prefix") != prefix:
+            raise PublishedMeanwhile(choir)
+    lists[choir] = prefix
 
-    record = {"choir": choir, "slug": slug, "version": version, "prefix": prefix, "at": time.time(),
+    record = {"choir": choir, "slug": slug, "version": version["version"], "prefix": prefix, "at": time.time(),
               "files": files,
               "parts": [p["name"] for p in parts], "duration": duration, "credits": named,
               "sung": bool(bundle.sung)}
-    _clean_up(record, client, log, staging)
+    _clean_up(record, client, log, staging, lists)
     row = live_row(client, choir, slug)
     record["live"] = bool(row) and row.get("prefix") == prefix
     if not record["live"]:
@@ -899,25 +985,33 @@ def publish(*, slug: str, title: str, choir: str, bundle: Bundle, client: Cloudf
 
 
 def _clean_up(current: Dict, client: Cloudflare, log: Logger,
-              staging: Sequence[str] = ()) -> None:
+              staging: Sequence[str], lists: Dict[str, str]) -> None:
     """Take the song off the test list once a choir has it. A failure here costs a listing, not the song.
+
+    Only the version that was on the test list when this publish's job began is taken off
+    (`lists`, #530): a newer one put there meanwhile stays, with its recordings. What was taken
+    off leaves `lists` too, so the caller drops the records of those lists alone.
 
     Old versions' files are left in R2: the site's prune deletes them by its own
     rule (eerovil/stemmanauhat-cf#184), which also keeps a fallback version and
     every version a concert recording was lined up with (#523).
     """
-    try:
-        tests = [c for c in staging if c != current["choir"]]
-        if current["choir"] != PUBLIC and current["choir"] not in staging and tests:
-            # A choir's publish takes the song off the test list (#422), a row we hold
-            # no record of too; every other choir's row stays (#450).
-            gone = client.query("DELETE FROM songs WHERE slug = ? AND choir IN (%s) RETURNING choir"
-                                % ", ".join("?" * len(tests)), [current["slug"], *tests])
-            for choir in sorted({row[0] if isinstance(row, (list, tuple)) else row.get("choir")
-                                 for result in gone for row in result.get("results") or []}):
-                log(f"Removed it from the {choir} list.")
-    except PublishError as exc:
-        log(f"Could not take the song off the test list: {exc}")
+    if current["choir"] == PUBLIC or current["choir"] in staging:
+        return
+    # A choir's publish takes the song off the test list (#422), a row we hold
+    # no record of too; every other choir's row stays (#450).
+    for choir in [c for c in staging if c in lists]:
+        try:
+            gone = client.query("DELETE FROM songs WHERE slug = ? AND choir = ? AND prefix = ? "
+                                "RETURNING choir", [current["slug"], choir, lists[choir]])
+        except PublishError as exc:
+            log(f"Could not take the song off the test list: {exc}")
+            continue
+        if any(result.get("results") for result in gone):
+            del lists[choir]
+            log(f"Removed it from the {choir} list.")
+        else:
+            log(f"The {choir} list got a newer version meanwhile; it stays there.")
 
 
 # ---------------------------------------------------------------------------
