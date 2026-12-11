@@ -185,15 +185,23 @@ def fine(folder, row, y, weights=EAR):
     (eeron-omat-taskit#445): place.py may miss a short bar, but a choir may skip one too, as an intro or a bar with no notes."""
     steps = [k for k, (b, c) in enumerate(zip(row["bars"], row["bars"][1:])) if 1 < c[2] - b[2] <= GAP]
     if not steps: return settle(folder, row, y, weights, ())[:2]
-    ends = [b[0] for b in row["bars"][1:]] + [row["end"]]; laid, skipped = (settle(folder, row, y, weights, f) for f in (steps, ()))
-    keep = [k for k in steps if laid[2](row["bars"][k][0], ends[k + 1]) >= skipped[2](row["bars"][k][0], ends[k + 1])]
-    return (laid if keep == steps else skipped if not keep else settle(folder, row, y, weights, keep))[:2]
+    def tried(fill):
+        try: return settle(folder, row, y, weights, fill)
+        except NoRoom: return None
+    ends = [b[0] for b in row["bars"][1:]] + [row["end"]]; laid, skipped = tried(steps), tried(())
+    if not laid or not skipped:  # only one of them could be timed: that one
+        if not (laid or skipped): raise NoRoom
+        return (laid or skipped)[:2]
+    # better, not as good: where no note is heard (before the first sung bar, after the last) the bar is left out
+    keep = [k for k in steps if laid[2](row["bars"][k][0], ends[k + 1]) > skipped[2](row["bars"][k][0], ends[k + 1])]
+    mixed = keep and keep != steps and tried(keep)
+    return (laid if keep == steps else mixed or skipped)[:2]
 
 
 def settle(folder, row, y, weights, fill):
     """fine() with the bars stepped over after the row's bars fill (their indexes) laid between their neighbours, and the rest
     left out; and how well the notes heard fit the placed chords, a frame on average, between two seconds."""
-    at, nums, _ = notes_of(folder); B = []; fits = lambda s0, s1: 0.0
+    at, nums, _ = notes_of(folder); B = []; fits = lambda s0, s1: -np.inf
     for k, ((s, _, i), (e, _, j)) in enumerate(zip(row["bars"], row["bars"][1:] + [[row["end"], None, None]])):
         run = range(i, j) if k in fill else [i]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
         B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
@@ -217,7 +225,7 @@ def settle(folder, row, y, weights, fill):
         def fits(s0, s1):  # each frame by the chord placed on it
             f0, f1 = (int(np.clip(round((s - cut) * FPS), 0, fit.shape[1])) for s in (s0, s1))
             got = np.concatenate([fit[m, max(u, f0):min(v, f1)] for m, (u, v) in enumerate(zip(frames, frames[1:]))])
-            return float(got.mean()) if len(got) else 0.0
+            return float(got.mean()) if len(got) else -np.inf  # nothing heard there: no reason to lay a bar
         for m, (k, f, sec) in enumerate(zip(bar + a, into, secs)):
             done_at = t[m] + sec * p[m]
             if f > 0: inner[k].append([round(float(f), 4), round(float(t[m] + cut), 3)])

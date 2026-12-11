@@ -76,6 +76,23 @@ def test_a_bar_place_stepped_over_that_nobody_sang_is_left_out(song, choir):
     assert fine.added(song, r, y, "W")["given"]["form"] == "1-3,5-8"
 
 
+def test_when_only_one_of_laid_and_left_out_can_be_timed_that_one_is_used(song, choir, monkeypatch):
+    r = row(TRUE[:8], 29.5, left=(3,)); y = choir(tune(TRUE)); real = fine.settle
+    def settle(folder, row, y, weights, fill):
+        if fill: raise fine.NoRoom
+        return real(folder, row, y, weights, fill)
+    monkeypatch.setattr(fine, "settle", settle)
+    assert [b[2] for b in fine.fine(song, r, y, "W")[0]] == [0, 1, 2, 4, 5, 6, 7]
+    monkeypatch.setattr(fine, "settle", lambda *a: (_ for _ in ()).throw(fine.NoRoom()))
+    assert fine.added(song, r, y, "W")["given"] == {}
+
+
+def test_a_bar_stepped_over_where_nothing_is_heard_is_left_out(song, monkeypatch):
+    r = row(TRUE[:8], 29.5, left=(3,)); nothing = lambda s0, s1: -np.inf  # what settle() gives a window with no frame heard
+    monkeypatch.setattr(fine, "settle", lambda folder, row, y, weights, fill: ("laid" if fill else "left out", 0, nothing))
+    assert fine.fine(song, r, None, "W")[0] == "left out"
+
+
 def test_a_stop_before_a_bar_line_is_written_where_the_singing_ends(song, choir):
     lines = [10.0, 12.0, 14.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0]; notes = tune(lines); notes[2] = (TUNE[2], 14.0, 16.0)  # a second of silence after bar 3
     silent = choir(notes); silent[int(16.05 * ear.SR):int(16.95 * ear.SR)] = 1e-4
