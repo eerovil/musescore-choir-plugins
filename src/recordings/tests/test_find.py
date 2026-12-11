@@ -44,13 +44,19 @@ def test_two_songs_are_found_with_their_bars_from_midi_files_alone(concert, caps
     said = capsys.readouterr().out.splitlines(); assert said[0].startswith("01-one: ") and len(said) == 4
     subprocess.run(shlex.split(said[3]), check=True)  # the printed command runs as it is
     cut = json.load(open(concert / "out/cuts/02-two/timing.json")); assert cut["check"]["form"] == "1-6" and cut["song_prefix"] == "SONGS-PREFIX"
-    assert sorted(os.listdir(concert / "out/songs/01-one")) == ["score.mid", "timing.json"]  # what align.py reads
+    assert sorted(os.listdir(concert / "out/songs/01-one")) == ["bars.json"] * (not ears) + ["score.mid", "timing.json"]  # what align.py reads
+    assert ("given" in two) == ("--bars" in said[3]) == cut["check"].get("given_bars", False) == (not ears)
+    if not ears:  # the written bar lines are the given ones, 0.2 s early
+        given = [b[1] for b in two["given"]["bars"]]; assert all(abs(t - 26 - 3 * i) < .15 for i, t in enumerate(given)) and abs(two["given"]["end"] - 44) < .3
+        start = float(shlex.split(said[3])[shlex.split(said[3]).index("--start") + 1])
+        assert [p[0] + start + .2 for p in cut["points"] if p[2] == 0.0] == pytest.approx(given, abs=.1)
 
 
 def test_a_folder_keeps_its_own_bars_and_a_missing_score_stops_the_run(tmp_path):
     d = tmp_path / "song"; d.mkdir(); midi(d / "score.mid", TUNES["one"]); (d / "timing.json").write_text('{"own": 1}')
     assert find.collect([str(d)], str(tmp_path / "to")) == ["01-song"] and (tmp_path / "to/01-song/timing.json").read_text() == '{"own": 1}'
-    assert find.bars_of(str(d / "score.mid"))["points"] == [[pytest.approx(2.1 * i, abs=.01), i, 0.0] for i in range(6)]
+    points = find.bars_of(str(d / "score.mid"))["points"]; assert [p for p in points if p[2] == 0] == [[pytest.approx(2.1 * i, abs=.01), i, 0.0] for i in range(6)]
+    assert points[:5] == [[pytest.approx(.7 * b, abs=.01), 0, pytest.approx(b, abs=.01)] for b in range(4)] + [points[4]] and points[4][1:] == [1, 0.0]  # its quarters and its end
     with pytest.raises(SystemExit, match="no such file"): find.collect([str(tmp_path / "gone.mid")], str(tmp_path / "to"))
 
 
@@ -81,4 +87,23 @@ def test_the_answer_is_never_written_inside_the_public_repository(tmp_path):
 def test_bars_of_a_midi_file_follow_a_time_signature_in_eighths(tmp_path):
     pm = pretty_midi.PrettyMIDI(initial_tempo=120); part = pretty_midi.Instrument(52); pm.instruments.append(part)
     pm.time_signature_changes.append(pretty_midi.TimeSignature(6, 8, 0)); part.notes.append(pretty_midi.Note(90, 60, 0, 6)); pm.write(str(tmp_path / "a.mid"))
-    assert [p[0] for p in find.bars_of(str(tmp_path / "a.mid"))["points"]] == pytest.approx([0, 1.5, 3, 4.5], abs=.01)
+    assert [p[0] for p in find.bars_of(str(tmp_path / "a.mid"))["points"] if p[2] == 0] == pytest.approx([0, 1.5, 3, 4.5], abs=.01)
+
+
+def test_a_held_chord_and_a_stop_reach_the_cut_and_a_wider_cut_gets_its_first_bar_back(tmp_path, capsys, monkeypatch):
+    """From a MIDI file to timing.json by the printed command, with the model's times made up: 2.5 s a bar from 6 s on."""
+    if not shutil.which("ffmpeg"): pytest.skip("no ffmpeg")
+    quiet = np.random.default_rng(0).normal(0, 1e-5, 6 * ear.SR); midi(tmp_path / "one.mid", TUNES["one"])
+    soundfile.write(str(tmp_path / "c.wav"), np.concatenate([quiet, sing(TUNES["one"], 2.5), quiet]), ear.SR)
+    inner = {2: [[.5, 12.6], [.985, 13.2]], 5: [[.985, 20.2]]}; bars = [[i, 6 + 2.5 * i, inner.get(i, [])] for i in range(6)]
+    row = dict(slug="01-one", start=8.0, end=21.0, sung_to=21.0, key=0, form="1-6", cost=.1, bars=[], given=dict(form="1-6", verses=1, bars=bars, end=21.0))
+    monkeypatch.setattr(find.place, "place", lambda *a: [row]); monkeypatch.setattr(find.fine, "added", lambda songs, r, y: r)
+    monkeypatch.setattr(find.ear, "notes", lambda weights, y: np.zeros((len(y) // ear.HOP, 88)))
+    find.main([str(tmp_path / "c.wav"), str(tmp_path / "one.mid"), "--out", str(tmp_path / "out")]); command = shlex.split(capsys.readouterr().out.splitlines()[1])
+    def cut(start):
+        command[command.index("--start") + 1] = str(start); subprocess.run(command, check=True)
+        return [[t + start + .2, *p] for t, *p in json.load(open(tmp_path / "out/cuts/01-one/timing.json"))["points"]]
+    late = cut(7.0); near = lambda points, want: [p for p in points if p[0] == pytest.approx(want[0], abs=.02) and p[1] == want[1] and p[2] == pytest.approx(want[2], abs=.02)]
+    for anchor in ([12.6, 2, 1.5], [13.2, 2, 2.955], [20.2, 5, 2.955]): assert near(late, anchor), anchor
+    assert near(late, [8.5, 1, 0]) and not near(late, [6, 0, 0])  # it starts after the first bar line
+    assert near(cut(5.0), [6, 0, 0])  # the same list, moved earlier

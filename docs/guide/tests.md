@@ -420,6 +420,7 @@ Key test modules:
   `Recording tests` job fails instead. All sound is made up in the tests: never add a
   choir's recording or score. `test_align.py`: the cut, verses, pauses, key changes and
   what asks. `test_place.py`: the search, with repeats and gaps, and `--form`.
+  `test_fine.py`: the exact bar and chord times, with a made-up ear and once with `choir-bars.pth`.
   `test_find.py`: the command end to end on a made-up two-song concert, with `choir.pth` and with the rules.
 - `src/score_export/tests/test_verses.py` / `src/song_app/tests/test_switch.py` /
   `src/sing_song/tests/test_add_verses.py` — added for #530: lines of words against times played,

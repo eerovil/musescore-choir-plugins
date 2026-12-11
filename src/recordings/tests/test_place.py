@@ -130,6 +130,16 @@ def test_the_checking_methods_are_told_how_the_song_was_sung_before_too(tmp_path
     assert told == [(88, hints), (88, hints), (12, hints)] and list(json.load(open(tmp_path / "out"))[0]) == ["trained", "untrained", "rules"]
 
 
+def test_only_the_ears_asked_for_get_fine_bar_times(tmp_path, monkeypatch):
+    monkeypatch.setattr(L.ear, "audio", lambda p: "SOUND"); monkeypatch.setattr(L.ear, "notes", lambda w, y: np.full((5, 88), w))
+    monkeypatch.setattr(L.ear, "sound", lambda y: (np.zeros((5, 12)), np.zeros(5), np.zeros(5)))
+    monkeypatch.setattr(L, "place", lambda songs, order, *_: [dict(slug=s) for s in order])
+    monkeypatch.setattr(L.fine, "added", lambda songs, row, y: dict(row, given=[songs, y]))
+    job = tmp_path / "job"; job.write_text(json.dumps(dict(audio="", songs="S", orders=[["own"]], usual={}, hints={}, fine=["trained"], weights=dict(trained=1, untrained=2))))
+    L.main(str(job), str(tmp_path / "out"))
+    assert json.load(open(tmp_path / "out")) == [dict(trained=[dict(slug="own", given=["S", "SOUND"])], untrained=[dict(slug="own")], rules=[dict(slug="own")])]
+
+
 def test_the_sung_order_names_bars_as_align_py_does():
     points = lambda numbers: [[2.0 * i + b, m, float(b)] for i, m in enumerate(numbers) for b in (0, 1)]
     bars = lambda ix: [[0.0, 0, i] for i in ix]; plain = points(range(10))

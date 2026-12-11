@@ -1,7 +1,7 @@
 """Cut one song out of a concert recording and line the song's score up with it
 (eerovil/eeron-omat-taskit#344). Writes what stemmanauhat-cf's publish-recording.sh uploads:
 
-  audio.mp3    the cut, 160 kbit/s stereo
+  audio.mp3    the cut, 160 kbit/s stereo, at the loudness of every other recording on the site
   timing.json  the song's timing.json (version 1) with every point moved to recording seconds,
                one pass of the printed music per verse
   check.wav    the cut with a click at every bar line on the right channel: listen to it before
@@ -41,7 +41,9 @@ import contextlib
 import functools
 import json
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import warnings
 
@@ -65,6 +67,7 @@ QUIET_MIN = 0.4   # seconds of quiet that make a pause between verses
 # song's end measured 2.0 s or more, except where the next song started at once; a cut that
 # stopped between two rounds of one song had well under a second (Eero, eeron-omat-taskit#344).
 PAUSE_MIN = 1.5
+LOUDNESS, PEAK = -20.0, -0.5  # LUFS and dB of every written cut; limited peaks go 1 dB lower, as the MP3 puts some back
 LOOK = 8.0  # seconds read past each end of the cut to find that pause
 SILENCE_WEIGHT = 0.7  # 0.7 and 1.5 gave the same path on a song sung almost as speech
 # Two bars at a time sung over PIECE_FACTOR times faster or slower than the song's own speed. On
@@ -780,11 +783,29 @@ def in_one_key(A_all: np.ndarray, lo: int, hi: int, keys: np.ndarray, k: int) ->
     return out
 
 
+def write_cut(concert: str, start: float, length: float, mp3: str, *filters: str) -> None:
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(start), "-t", str(length), "-i", concert,
+                    "-ac", "2", *filters, "-b:a", "160k", mp3], check=True)
+
+
+def even_loudness(concert: str, start: float, length: float, mp3: str) -> None:
+    """Write mp3 again at LOUDNESS, as every recording on the site (Eero, eeron-omat-taskit#358): one gain for the
+    whole cut, so quiet singing stays quiet, and a limiter only when the peaks would pass PEAK. The line-up is
+    done on the cut as it was: its limits and the costs kept from earlier runs hold."""
+    said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", mp3, "-af", "ebur128=peak=true", "-f", "null", "-"],
+                          capture_output=True, text=True, check=True).stderr.rpartition("Summary:")[2]
+    loud, peak = (re.search(what, said) for what in (r"I:\s+(-?[\d.]+) LUFS", r"Peak:\s+(-?[\d.]+) dBFS"))
+    if not loud or not peak or float(loud[1]) <= -70:  # a silent cut: ebur128's lowest
+        return
+    gain = LOUDNESS - float(loud[1])
+    limit = f",alimiter=limit={10 ** ((PEAK - 1) / 20):.3f}:attack=5:release=80:level=false:latency=true"
+    write_cut(concert, start, length, mp3, "-af", f"volume={gain:.2f}dB" + (limit if float(peak[1]) + gain > PEAK else ""))
+
+
 def read_cut(concert: str, start: float, length: float, mp3: str) -> np.ndarray:
     """The cut as mono samples at SR, read back from the 160 kbit/s MP3 written to mp3: a straight
     decode of the concert gives other samples, so another line-up (eeron-omat-taskit#409)."""
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(start), "-t", str(length), "-i", concert,
-                    "-ac", "2", "-b:a", "160k", mp3], check=True)
+    write_cut(concert, start, length, mp3)
     return librosa.load(mp3, sr=SR)[0]
 
 
@@ -859,6 +880,91 @@ def keys_of(text: str) -> set[int]:
     return {k % 12 for k in ks}
 
 
+class Unfit(ValueError):
+    """The given bar times (--bars) are not for this run, or make no playable timing."""
+
+
+def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: float,
+               duration: float) -> tuple[list[float | None], list[list[list[float]]], float]:
+    """--bars' file as seconds into the cut: each bar line (None: keep the line-up's), each bar's inner times
+    as [share of the bar's score time, second], and the end. Unfit unless it is for this sung order, bar by
+    bar, with times that rise and at least one bar line inside the cut. A bar line outside the cut counts as not given,
+    with its inner times: --start and --end may be moved. The end stops at the cut's, and inner times past it are dropped."""
+    with open(path) as f:
+        g = json.load(f)
+    if (g["form"], g["verses"]) != (form, verses) or [b[0] for b in g["bars"]] != ids:
+        raise Unfit(f"they are for bars {g['form']}, {g['verses']} times, {len(g['bars'])} bars, "
+                    f"and the cut has {form}, {verses} times, {len(ids)} bars")
+    lines, inner = [], []
+    last = None
+    for m, t, *more in g["bars"]:
+        if t is not None and not 0 <= t - start < duration:
+            t = None
+        lines.append(None if t is None else t - start)
+        inner.append([[x, s - start] for x, s in more[0] if s - start < duration] if more and t is not None else [])
+        if t is None:
+            continue
+        for x, s in [[0.0, lines[-1]], *inner[-1]]:
+            if last is not None and s <= last:
+                raise Unfit(f"bar {m + 1} ({s:.1f} s) does not come after the one before it")
+            last = s
+        shares = [0.0, *(x for x, _ in inner[-1]), 1.0]
+        if any(y <= x for x, y in zip(shares, shares[1:])):
+            raise Unfit(f"bar {m + 1}: its inner times are not in the order of the score")
+    end = min(g["end"] - start, duration)
+    if last is None:
+        raise Unfit("no bar line of theirs is inside the cut")
+    if end <= last:
+        raise Unfit(f"the end ({end:.1f} s) does not come after the last given time ({last:.1f} s)")
+    return lines, inner, end
+
+
+def own_lines(own: list[float], score: list[float], lines: list[float | None], inner: list[list[list[float]]],
+              end: float) -> list[float]:
+    """Every bar line: the given ones, and the line-up's own for the rest. A run of own ones that does not fit between
+    the given times round it is laid there by the score instead. score: the lines' score times and the song's end."""
+    new, k = [*lines, end], 0
+    while k < len(lines):
+        if lines[k] is not None:
+            k += 1
+            continue
+        z = next(i for i in range(k, len(new)) if new[i] is not None)
+        share, low = ([0.0, new[k - 1]], *inner[k - 1])[-1] if k else (0.0, 0.0)
+        at = score[k - 1] + share * (score[k] - score[k - 1]) if k else score[0]
+        run = own[k:z]
+        if any(y <= x for x, y in zip([low, *run] if k else run, [*run, new[z]] if k else [*run[1:], new[z]])):
+            run = [float(np.interp(s, [at, score[z]], [low, new[z]])) for s in score[k:z]]
+        new[k:z] = run
+        k = z
+    return new
+
+
+def onto_bars(times: list[float], score: list[float], marks: list[tuple[int, float]], starts: list[int],
+              lines: list[float | None], inner: list[list[list[float]]], end: float) -> list[tuple[float, int, float]]:
+    """The points (second, bar, beat) with each bar line (starts: its point) on the given one (None: see own_lines),
+    the inner times between, and the last bar ending at end. times, marks: the line-up's points. score: their
+    score times, and the song's end. Unfit when a bar would end before it starts."""
+    new = own_lines([times[i] for i in starts], [score[i] for i in (*starts, -1)], lines, inner, end)
+    out = [(max(0.0, new[0] - (times[starts[0]] - t)), *mark)  # a pickup's beats before the first bar line
+           for t, mark in zip(times[:starts[0]], marks)]
+    for k, (i, j) in enumerate(zip(starts, [*starts[1:], len(times)])):
+        bar, long = marks[i][0], score[j] - score[i]
+        at = [[0.0, new[k]], *inner[k], [1.0, new[k + 1]]]
+        bad = next((y for (_, x), (_, y) in zip(at, at[1:]) if y <= x), None)
+        if bad is not None:
+            raise Unfit(f"bar {bar + 1} ({new[k]:.1f} s) does not end after it starts ({bad:.1f} s)")
+        if long <= 0:  # a bar without length in the score: nothing to lay out
+            out += [(new[k], bar, marks[p][1]) for p in range(i, j)]
+            continue
+        shares, beats = [(s - score[i]) / long for s in score[i:j]], [marks[p][1] for p in range(i, j)]
+        secs = np.interp(shares, *zip(*at))
+        # Past the bar's last point its beats are not known: a score whose points are bar lines only gets no more.
+        more = [(t, bar, round(float(np.interp(x, shares, beats)), 4)) for x, t in inner[k]
+                if x < shares[-1] and min(abs(x - y) for y in shares) > 1e-3]
+        out += sorted([(float(t), bar, b) for t, b in zip(secs, beats)] + more)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--concert", required=True, help="the whole concert's audio (any file ffmpeg reads)")
@@ -881,6 +987,11 @@ def main() -> None:
     ap.add_argument("--form", help="the bars in the order sung, as the site numbers them, when only part of "
                                    "the song is repeated: 1-24,9-24 (with --verses 1); on a score with its own repeats, "
                                    "bars count in play order")
+    ap.add_argument("--bars", metavar="FILE",
+                    help="set the bar lines to these times (fine.py's, as find.py writes them): {\"form\", \"verses\", "
+                         "\"bars\": [[bar number, second of --concert or null, inner], ...], \"end\"}, every bar in the order sung; "
+                         "inner (may be left out): [[share of the bar's score time, second], ...] where its chords and stops are. "
+                         "The line-up runs as without it and gives the cost, the key and the ASK lines; null keeps its own bar line")
     ap.add_argument("--keys", type=keys_of, metavar="K,K,...",
                     help="only try these keys, in semitones from the printed one, as the check's transpose: "
                          "--keys=-3,-2,-1,0,1,2,3 (with =, since the list starts with a minus); default all 12. It limits "
@@ -969,6 +1080,11 @@ def main() -> None:
         # is laid out in the sung order, and the rest runs as for one pass of it.
         timing, M1, (rests, free) = in_form(a.form, timing, M1, np.stack([rests, free]), lambda m: ap.error(m))
         dur, frames = timing["duration"], M1.shape[1]
+    if a.bars:
+        try:
+            given = given_bars(a.bars, a.form, a.verses, [m for _, m, b in timing["points"] if b == 0.0] * a.verses, a.start, duration)
+        except Unfit as e:
+            sys.exit(f"--bars: {e}")
     # The score's own rests before its first and after its last note: the singing starts and ends
     # on notes, so those rests are left out of the line-up and put before and after it.
     head, tail = score_edges(rests)
@@ -1067,10 +1183,28 @@ def main() -> None:
     # Only after steady(): in an unclear bar the line-up is no witness to where a short pause belongs.
     kept += short_pauses(db, times, at_score, rests, dur)
     times = one_tempo(times, at_score, bar_at, kept, smooth(A_all), smooth(score_m), dur)
-    points = [[round(max(0.0, t - a.lead), 3), m, b] for t, (m, b) in zip(times, marks)]
+    song_end = at(a.verses - 1, dur)
+    written, own = [(t, m, b) for t, (m, b) in zip(times, marks)], [times[i] for i in bar_at]
+    if a.bars:
+        lines, inner, song_end = given
+        try:
+            written = onto_bars(times, [*at_score, a.verses * dur], marks, bar_at, lines, inner, song_end)
+        except Unfit as e:
+            sys.exit(f"--bars: {e}")
+    points = [[round(max(0.0, t - a.lead), 3), m, b] for t, m, b in written]
     bars = [p[0] for p in points if p[2] == 0.0]
-    lengths = list(np.diff(bars)) + [at(a.verses - 1, dur) - a.lead - bars[-1]]  # the last bar runs to the song's end
+    lengths = list(np.diff(bars)) + [song_end - a.lead - bars[-1]]  # the last bar runs to the song's end
+    if a.bars:
+        # What is written, after the lead, which makes 0 of everything before it: the given times rose, but this may not.
+        bad = next((k for k, x in enumerate(lengths) if x <= 0), None)
+        if bad is not None:
+            sys.exit(f"--bars: the times do not rise after bar {marks[bar_at[bad]][0] + 1} ({bars[bad]:.1f} s)")
     say("bar lengths (s):", " ".join(f"{x:.2f}" for x in lengths))
+    far = [(k, 0) for k, t in enumerate(own) if a.bars and abs((t if lines[k] is None else lines[k]) - t) > 1]
+    if far:
+        say("listen: the given times are over 1 s from the line-up's own at", ", ".join(
+            f"bar {marks[bar_at[x]][0] + 1} ({bars[x]:.0f} s)" + (f" to {marks[bar_at[y - 1]][0] + 1}" if y - x > 1 else "")
+            for x, y in spans_of(far)))
     checked = list(np.diff(matched)) + [at(a.verses - 1, dur) - a.lead - matched[-1]]
     starts = [s for s, m, b in timing["points"] if b == 0.0]
     score_lengths = (list(np.diff(starts)) + [dur - starts[-1]]) * a.verses
@@ -1099,7 +1233,10 @@ def main() -> None:
            "song_prefix": a.song_prefix,
            "check": {"cost": round(cost_sum / cost_frames, 4), "transpose": transpose,
                      "sung": [round(sung_from, 2), round(sung_to, 2)], "verses": a.verses, "form": a.form,
-                     "bar_lengths": [round(float(x), 2) for x in lengths], "said": said}}
+                     "bar_lengths": [round(float(x), 2) for x in lengths], "said": said,
+                     **({"given_bars": True} if a.bars else {})}}
+    if not a.no_audio:
+        even_loudness(a.concert, a.start, length, os.path.join(a.out, "audio.mp3"))
     with open(os.path.join(a.out, "timing.json"), "w") as f:
         json.dump(out, f)
     if a.no_audio:
@@ -1214,7 +1351,6 @@ def table_main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    import sys
     if sys.argv[1:2] == ["table"]:
         table_main(sys.argv[2:])
     else:
