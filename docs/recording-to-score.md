@@ -117,8 +117,14 @@ and a choir's slow attack differ by some hundredths):
 | Dagstuhl, 804 bars | 98.1 % / 99.8 % | 82.2 % / 86.4 % |
 | RUBATO, 4,078 bars | 90.1 % / 94.9 % | 77.7 % / 82.9 % |
 
-The settings were chosen with these recordings in view, so expect somewhat less elsewhere. The last bars can be wrong when
-shouting or applause follows at once.
+The settings were chosen with these recordings in view, so expect somewhat less elsewhere.
+
+Two later changes to step 2 fixed the last bars of choir recordings where a shout followed the last chord at once and
+short hits repeated notes that were still sounding. After the last chord, a sound that fits every chord a little (a shout,
+applause) no longer holds the last bar line; and a short chord whose notes were already sounding is placed more by where
+they start again. The table above is from before them. Measured again with `--bars`, without taking off each way's
+offset (so the figures differ a little from the table's), within 0.3 and 0.5 seconds: Dagstuhl 98.1 % / 99.8 % before and
+after; RUBATO 90.3 % / 95.2 % before, 89.1 % / 94.6 % after, the loss mostly in takes with orchestra.
 
 Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that
 concert nor its songs): 91 % of 361 songs had their start, end and bars right. When the search was also told how

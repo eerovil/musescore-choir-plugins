@@ -113,3 +113,38 @@ def test_a_sinking_choir_is_followed(song):
         t = np.arange(4 * ear.SR) / ear.SR; y.append(sum(.1 * np.sin(2 * np.pi * h * 440 * 2 ** (((p or 0) - i / 6 - 69) / 12) * t) / h for h in range(1, 6)) * (p is not None))
     at, how = fine.pitch(np.concatenate(y).astype(np.float32), song, range(8), lines, 0)
     assert np.interp([2, 10, 18, 26], at, how) == pytest.approx([0, -.33, -.67, -1], abs=.2)
+
+
+@pytest.mark.parametrize("loud", [.6, .8])
+def test_a_shout_after_the_last_chord_does_not_hold_it(song, choir, monkeypatch, loud):
+    """A shout is heard a little on every note, so it fits the last chord better than silence does; it still is not the chord."""
+    y = choir(tune(TRUE)); real = ear.notes
+
+    def shouted(weights, y, *a, **k):  # on top of the singing, as the ear's clock has it
+        X, O = real(weights, y, *a, **k); X = X.copy(); u, v = (max(0, int(round((t - float(y[0]) + 1) * fine.FPS))) for t in (TRUE[7], TRUE[7] + 3))
+        X[u:v] = np.maximum(X[u:v], loud); return X, O
+    monkeypatch.setattr(ear, "notes", shouted)
+    bars, end = fine.fine(song, row(TRUE[:8], 29.5), y, "W")
+    # the last sung bar ends where the singing does, not at the shout's end (3 s later); in the shout the last chord and "stopped" weigh the
+    # same, so it may go a few frames on
+    assert bars[7][0] == pytest.approx(TRUE[7], abs=.2)
+
+
+def test_an_ending_on_the_same_notes_is_held_to_its_end(tmp_path, choir):
+    """When the last chords repeat one chord, that chord's fit is no baseline against itself: its end stays where the singing stops."""
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48, i, i + 1) for i in range(4)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=5.0, points=[[float(i), i, 0.0] for i in range(5)])))
+    bars, end = fine.fine(str(tmp_path), row([10.0, 11.0, 12.0, 13.0, 14.0], 18.0, form="1-5"), choir([(48, 10, 14)]), "W")
+    assert bars[4][0] == pytest.approx(14, abs=.1)
+
+
+def test_short_chords_repeating_a_sounding_note_go_by_their_starts(tmp_path, choir):
+    """Six short hits under a held note, sung late and faster than printed and ringing on between them: only where each starts shows them."""
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 60, 0, 2), pretty_midi.Note(90, 64, 2, 5)] + [pretty_midi.Note(90, 48, 2 + .5 * i, 2.2 + .5 * i) for i in range(6)]
+    pm.write(str(tmp_path / "score.mid")); (tmp_path / "timing.json").write_text(json.dumps(dict(duration=6.0, points=[[0.0, 0, 0.0], [2.0, 1, 0.0], [3.5, 2, 0.0], [5.0, 3, 0.0]])))
+    hits = [12.3 + .3 * i for i in range(6)]
+    sung = [(60, 10, 12), (64, 12, 15), (48, hits[0], 14.5)] + [(48, t, t + .01) for t in hits[1:]]  # struck again at each hit, heard all along
+    bars, _ = fine.fine(str(tmp_path), row([10.0, 12.0, 13.5, 15.0], 16.0, form="1-4"), choir(sung), "W")
+    assert bars[2][0] == pytest.approx(hits[3], abs=.1)

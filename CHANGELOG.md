@@ -20,6 +20,9 @@ developers are listed under *Behind the scenes*.
 - **Recordings**: the bars follow the choir more closely. `find.py` listens to each song again and places every chord, so the
   score waits when the choir holds a chord or stops; on other choirs' recordings 90-98 % of the bars are within 0.3 seconds,
   where `align.py`'s own times had 78-82 %. Every cut is also brought to the same loudness (-20 LUFS). (#529)
+- **Recordings**: the last bars stay where the singing stops when a shout or applause follows the last chord at once; they used
+  to be held seconds late. Short chords that repeat notes still sounding are placed by where they start. On other choirs'
+  recordings this costs about one point within 0.3 seconds in takes with orchestra (RUBATO 90.3 → 89.1 %). (#533)
 - **Publish**: a score whose style joins runs of empty bars into one multi-bar rest
   (some scans carry it) publishes again. The published copy shows every bar on its own,
   so the bar count no longer fails with "MuseScore counts 71 bars and the score 77". (#525)

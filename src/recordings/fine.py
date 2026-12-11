@@ -28,6 +28,8 @@ INSIDE = 1.0  # a stop inside a bar costs this much more than one before a bar l
 LAST = 0.25  # the song's last chord may be held for this share of the cost
 SILENT = 3.0  # a frame of silence where a note should sound
 STRIKE = 0.15  # weight of the note starts the model hears
+REPEAT, SHORT, BEFORE = 1.0, 0.3, 0.5  # a chord shorter than SHORT (s) whose notes were sounding in the BEFORE s before it shows only by
+# its start: there the note starts weigh up to 1 + REPEAT times as much, by the share of its struck notes that were sounding
 UNHEARD = 0.5  # a printed note never heard this strongly near its place is left out: a voice may be missing
 PACES = np.exp(np.arange(-12, 13) * .09)  # how many times the printed length a chord may take: a third to three
 
@@ -133,6 +135,15 @@ def path(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo):
     return T, P
 
 
+def repeated(R, struck, long):
+    """For each chord: the share of its struck notes that were sounding in the BEFORE seconds before it, when it is shorter than SHORT; else 0."""
+    end = np.cumsum(long); begin = end - long; out = np.zeros(len(long))
+    for k in np.flatnonzero((long < SHORT) & (struck.sum(1) > 0)):
+        was = R[(end > begin[k] - BEFORE) & (end <= begin[k] + 1e-6)].any(0)
+        out[k] = (struck[k] * was).sum() / struck[k].sum()
+    return out
+
+
 def once(heard, starts, quiet, score, *layouts):
     """The chords placed once round where layouts[0] has them (seconds, the end last): (starts and the end, paces).
     Another layout only says where else a chord's notes may be heard."""
@@ -149,12 +160,16 @@ def once(heard, starts, quiet, score, *layouts):
     fit, rest = np.logaddexp(fit, 0), np.logaddexp(rest, 0); fit[mute] = silent  # no sound costs more than one that says nothing: else bars are squeezed to be rid of it
     o = np.pad(starts, ((1, 1), (0, 0))); o = odds(np.max([o[:-2], o[1:-1], o[2:]], 0)); o -= o.mean(0)
     strike = STRIKE * (struck @ o.T) / np.maximum(struck.sum(1), 1)[:, None]
+    strike *= (1 + REPEAT * repeated(R, struck, long))[:, None]
     z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
     at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
-    # After the last chord nothing needs explaining: from there on every frame is weighed against "the singing has stopped", and the rests run at tempo
+    # After the last chord nothing needs explaining: from there on every frame is weighed against "the singing has stopped" or, if more,
+    # against how well the song's other chords fit it as a rule (the median of those not on the last chord's notes), so a shout or applause that fits any chord a little does not hold the
+    # last one; the rests run at tempo
     hold[z + 1:] = stop[z + 1:] = 50; at[z + 2:] = np.minimum(n, at[z + 1] + np.round(np.cumsum(long[z + 1:]) * FPS).astype(np.int64))
-    after = rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
+    other = sung & (R != R[z]).any(1); other[z + 1:] = False  # the last chord's own fit is no baseline for it
+    after = np.maximum(rest, np.median(fit[other], 0)) if other.any() else rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
     t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, np.full(K, TEMPO))
     if t[0] < 0: raise NoRoom
     return t / FPS, p
