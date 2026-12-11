@@ -157,13 +157,13 @@ def fine(folder, row, y, weights=EAR):
     end's second; y: the recording. The seconds are where the bars sound; inner: [share of the bar's score time, second] where
     each later chord starts, and where the score comes to a chord's end and waits (PAUSE). A bar place.py stepped over (at most GAP on) is
     laid between its neighbours first. The bars nobody sings before the first note and after the last keep place.py's times."""
-    at, nums, N = notes_of(folder); B = []
+    at, nums, _ = notes_of(folder); B = []
     for (s, _, i), (e, _, j) in zip(row["bars"], row["bars"][1:] + [[row["end"], None, None]]):
         run = range(i, j) if j is not None and 0 < j - i <= GAP else [i]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
         B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
     lines = np.array([s for s, _ in B] + [row["end"]], float); order = [i for _, i in B]; inner = [[] for _ in order]
-    sung = [k for k, i in enumerate(order) if ((N[:, 0] < at[i + 1] - .04) & (N[:, 1] > at[i] + .04)).any()]
-    if sung:
+    on, _, _, bar, _ = chords(folder, order); sung = bar[on.any(1)]  # the bars whose notes can be listened for: not one with only a grace note
+    if len(sung):
         a, z = sung[0], sung[-1] + 1; cut = max(0, int((lines[a] - ROOM) * SR)); y = y[cut:int((lines[z] + ROOM) * SR)]; cut /= SR
         score = chords(folder, order[a:z]); skip = int(np.argmax(score[0].any(1))); score = tuple(x[skip:] for x in score); secs, bar, into = score[2:]
         new = np.flatnonzero(np.append(True, np.diff(bar) > 0)); T = lines[a:z + 1] - cut

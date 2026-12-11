@@ -83,6 +83,14 @@ def test_chords_inside_a_bar_have_their_own_times(tmp_path, choir):
     assert [[f for f, _ in b[3]] for b in bars] == [[.5], [.485, .5], [.5]] and [b[3][-1][1] for b in bars] == pytest.approx([6, 8.6, 10.6], abs=.1)
 
 
+def test_a_first_bar_with_only_a_grace_note_keeps_its_time(tmp_path, choir):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48, 0, .08), pretty_midi.Note(90, 52, 2, 4), pretty_midi.Note(90, 55, 4, 6)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=6.0, points=[[2.0 * i, i, 0.0] for i in range(3)])))
+    bars, end = fine.fine(str(tmp_path), row([5.0, 7.3, 8.8], 11.2, form="1-3"), choir([(52, 7, 9), (55, 9, 11)]), "W")
+    assert [b[0] for b in bars] + [end] == pytest.approx([5, 7, 9, 11], abs=.1)
+
+
 def test_a_repeat_goes_back_and_a_row_without_a_place_is_left_alone(song, choir):
     r = dict(slug="", key=0, start=10.0, end=18.0, form="1-2,1-2", bars=[[10.0, 0, 0], [12.0, 1, 1], [14.0, 0, 0], [16.0, 1, 1]])
     y = choir([(p, 10 + 2 * k, 12 + 2 * k) for k, p in enumerate(TUNE[:2] * 2)]); got = fine.added(song, r, y, "W")["given"]
