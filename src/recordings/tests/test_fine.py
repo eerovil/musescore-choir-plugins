@@ -98,6 +98,14 @@ def test_a_repeat_goes_back_and_a_row_without_a_place_is_left_alone(song, choir)
     assert (got["form"], got["verses"]) == ("1-2,1-2", 1) and fine.added(song, dict(slug="", start=None), y, "W") == dict(slug="", start=None)
 
 
+def test_a_place_too_short_for_the_chords_gets_no_times(tmp_path, choir):
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48 + i % 5, .1 * i, .1 * i + .1) for i in range(400)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=40.0, points=[[2.0 * i, i, 0.0] for i in range(20)])))
+    r = dict(slug="", key=0, start=5.0, end=6.0, form="1-20", bars=[[5 + .05 * i, i, i] for i in range(20)])  # 400 chords in about 60 frames
+    assert fine.added(str(tmp_path), r, choir([(48, 5, 6)]), "W") == dict(r, given={})
+
+
 def test_a_sinking_choir_is_followed(song):
     """Six notes sung from the print down to a semitone under it, with a voice's overtones."""
     lines = [4.0 * i for i in range(9)]; y = []

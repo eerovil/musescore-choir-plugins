@@ -961,6 +961,12 @@ class GivenBars(unittest.TestCase):
         self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]], end=99.0)[2], 12.0)  # never past the cut
         self.assertEqual(self.given([[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0, [[0.5, 11.0], [0.7, 12.5]]]], end=14.0)[1:], ([[], [], [], [[0.5, 11.0]]], 12.0))
 
+    def test_a_bar_line_outside_the_cut_is_not_given(self):
+        """Nor the chords of its bar: the same list serves a cut that starts or ends elsewhere."""
+        bars = [[0, 99.0, [[0.5, 100.5]]], [1, 102.0], [2, 104.0, [[0.5, 105.0]]], [3, 112.0, [[0.5, 113.0]]]]
+        self.assertEqual(self.given(bars, end=115.0, start=100.0), ([None, 2.0, 4.0, None], [[], [], [[0.5, 5.0]], []], 12.0))
+        self.assertEqual(self.given(bars, end=115.0, start=98.0)[0], [1.0, 4.0, 6.0, None])
+
     def test_times_for_another_run_or_out_of_order_are_refused(self):
         good = [[0, 1.0], [1, 3.0], [2, 5.0], [3, 7.0]]
         for why, bars, more in (
@@ -971,7 +977,7 @@ class GivenBars(unittest.TestCase):
                 ("bar 2 .* does not come after", [[0, 1.0, [[0.5, 3.2]]], *good[1:]], {}),  # a chord past the next bar line
                 ("bar 1: its inner times", [[0, 1.0, [[0.5, 2.0], [0.4, 2.5]]], *good[1:]], {}),
                 ("bar 1: its inner times", [[0, 1.0, [[1.0, 2.0]]], *good[1:]], {}),
-                ("bar 1 .* outside the cut", [[0, -0.1], *good[1:]], {}), ("bar 4 .* outside the cut", [*good[:3], [3, 12.0]], {}),
+                ("no bar line of theirs is inside the cut", [[0, -3.0], [1, None], [2, 12.0], [3, 14.0]], {"end": 16.0}),
                 ("the end .* after the last given time", good, {"end": 7.0}),
                 ("the end .* after the last given time", [*good[:3], [3, 7.0, [[0.5, 9.0]]]], {"end": 9.0})):
             with self.subTest(why=why, bars=bars, more=more), self.assertRaisesRegex(align.Unfit, why):
@@ -990,7 +996,7 @@ class GivenBars(unittest.TestCase):
         # bar 1: its second beat comes late, at 1.4 s; bar 2: the singing stops at 2.9 s, on beat 0.8, and goes on at 3.5 s with the second beat
         out = self.onto([0.0, 2.0, 4.0, 6.0], [[[0.5, 1.4]], [[0.4, 2.9], [0.5, 3.5]], [], []])
         self.assertEqual(out[:6], [(0, 0, 0.0), (1.4, 0, 1.0), (2, 1, 0.0), (2.9, 1, 0.8), (3.5, 1, 1.0), (4, 2, 0.0)])
-        # a score whose points are bar lines only, as a MIDI file's: no beat to write them on
+        # a score whose points are bar lines only (song-app and find.py write each bar's end too): no beat to write them on
         self.assertEqual(align.onto_bars([0.0, 2.0], [0.0, 2.0, 4.0], [(0, 0.0), (1, 0.0)], [0, 1], [0.0, 2.5], [[[0.5, 1.4]], []], 4.0),
                          [(0, 0, 0.0), (2.5, 1, 0.0)])
 

@@ -888,7 +888,8 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
                duration: float) -> tuple[list[float | None], list[list[list[float]]], float]:
     """--bars' file as seconds into the cut: each bar line (None: keep the line-up's), each bar's inner times
     as [share of the bar's score time, second], and the end. Unfit unless it is for this sung order, bar by
-    bar, with times that rise inside the cut. The end stops at the cut's, and inner times past it are dropped."""
+    bar, with times that rise and at least one bar line inside the cut. A bar line outside the cut counts as not given,
+    with its inner times: --start and --end may be moved. The end stops at the cut's, and inner times past it are dropped."""
     with open(path) as f:
         g = json.load(f)
     if (g["form"], g["verses"]) != (form, verses) or [b[0] for b in g["bars"]] != ids:
@@ -897,12 +898,12 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
     lines, inner = [], []
     last = None
     for m, t, *more in g["bars"]:
+        if t is not None and not 0 <= t - start < duration:
+            t = None
         lines.append(None if t is None else t - start)
         inner.append([[x, s - start] for x, s in more[0] if s - start < duration] if more and t is not None else [])
         if t is None:
             continue
-        if not 0 <= lines[-1] < duration:
-            raise Unfit(f"bar {m + 1} ({lines[-1]:.1f} s) is outside the cut")
         for x, s in [[0.0, lines[-1]], *inner[-1]]:
             if last is not None and s <= last:
                 raise Unfit(f"bar {m + 1} ({s:.1f} s) does not come after the one before it")
@@ -911,7 +912,9 @@ def given_bars(path: str, form: str | None, verses: int, ids: list[int], start: 
         if any(y <= x for x, y in zip(shares, shares[1:])):
             raise Unfit(f"bar {m + 1}: its inner times are not in the order of the score")
     end = min(g["end"] - start, duration)
-    if last is not None and end <= last:
+    if last is None:
+        raise Unfit("no bar line of theirs is inside the cut")
+    if end <= last:
         raise Unfit(f"the end ({end:.1f} s) does not come after the last given time ({last:.1f} s)")
     return lines, inner, end
 

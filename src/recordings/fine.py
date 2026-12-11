@@ -32,6 +32,10 @@ UNHEARD = 0.5  # a printed note never heard this strongly near its place is left
 PACES = np.exp(np.arange(-12, 13) * .09)  # how many times the printed length a chord may take: a third to three
 
 
+class NoRoom(Exception):
+    """The place given is too short for the song's chords."""
+
+
 @functools.lru_cache(8)
 def notes_of(folder):
     """(each bar's start in the score and its end last, the bars' numbers, the notes as [start, end, piano key])"""
@@ -81,7 +85,8 @@ def pitch(y, folder, bars, lines, key):
 @nb.njit(cache=True)
 def path(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo):
     """Where each chord starts (frames, the end last), and the pace of each. fit: [chord, frame]; rest: how well silence fits each
-    frame; strike: the gain of starting a chord at a frame; at: the places to look round, w frames each way; tempo: for each chord."""
+    frame; strike: the gain of starting a chord at a frame; at: the places to look round, w frames each way; tempo: for each chord.
+    All -1 when no way through gives every chord a frame."""
     K, n = fit.shape; W = 2 * w + 1; S = len(paces); none = -1e18; V = np.full((W, S), none)
     came, pace = np.zeros((K, W, S), np.int32), np.zeros((K, W, S), np.int16)
     for i in range(W):
@@ -120,7 +125,9 @@ def path(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo):
     for a in range(W):
         for b in range(S):
             if V[a, b] > best: best = V[a, b]; j = a; s = b
-    T = np.zeros(K + 1, np.int64); P = np.zeros(K); T[K] = at[K] - w + j
+    T = np.full(K + 1, -1); P = np.zeros(K)
+    if best <= none / 10: return T, P
+    T[K] = at[K] - w + j
     for k in range(K - 1, -1, -1):
         q = pace[k, j, s]; T[k] = came[k, j, s]; P[k] = paces[q]; j = T[k] - (at[k] - w); s = q
     return T, P
@@ -149,6 +156,7 @@ def once(heard, starts, quiet, score, *layouts):
     hold[z + 1:] = stop[z + 1:] = 50; at[z + 2:] = np.minimum(n, at[z + 1] + np.round(np.cumsum(long[z + 1:]) * FPS).astype(np.int64))
     after = rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
     t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, np.full(K, TEMPO))
+    if t[0] < 0: raise NoRoom
     return t / FPS, p
 
 
@@ -187,7 +195,8 @@ def fine(folder, row, y, weights=EAR):
 
 
 def added(songs, row, y, weights=EAR):
-    """The row with "given": its fine bar times as align.py's --bars file has them."""
+    """The row with "given": its fine bar times as align.py's --bars file has them; {}: it got none, so align.py's own are to be used."""
     if row["start"] is None: return row
-    bars, end = fine(f"{songs}/{row['slug']}", row, y, weights)
+    try: bars, end = fine(f"{songs}/{row['slug']}", row, y, weights)
+    except NoRoom: return dict(row, given={})
     return dict(row, given=dict(form=row["form"], verses=1, bars=[[n, s, inner] for s, n, _, inner in bars], end=end))

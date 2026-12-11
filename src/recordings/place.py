@@ -15,7 +15,7 @@ same network as it was published) and "rules" (plain chroma). All get the hints:
 two got the verses wrong themselves and marked right songs ASK (eeron-omat-taskit#425). Out: [{ear: [row, ...]}, one per order], a row being
 {slug, key, start, end, sung_to, form (the bars sung, as align.py's --form), cost, bars: [[seconds, bar number, index in the score's playing order]]}, start
 None when the song got no place. With "fine": ["trained"] in the job, that ear's rows also have "given", fine.py's bar times as
-align.py's --bars reads them. About a minute a concert on a graphics card."""
+align.py's --bars reads them ({}: the place is too short for them). About a minute a concert on a graphics card."""
 import json, os, sys
 import numpy as np
 import numba as nb

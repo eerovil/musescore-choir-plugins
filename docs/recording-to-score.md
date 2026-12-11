@@ -29,13 +29,15 @@ $PY src/recordings/find.py $CONCERT/concert.m4a $CONCERT/scores/one $CONCERT/sco
 ```
 
 - A song is a folder with both `score.mid` and `timing.json`, which song-app's Publish makes, or a MIDI file.
-  From a MIDI file the bars are counted by its time signatures, so a pickup must be its own short bar there.
+  From a MIDI file the bars are counted by its time signatures, so a pickup must be its own short bar there, and inside a bar
+  by its quarter notes.
 - Give every song the choir sings, in the order sung. A song left out gets covered by its neighbour.
 - Put the repeats into the MIDI as they are played if you can. A verse sung again, or a jump back to another
   bar, is usually found also when the score has it only once.
 
 It prints each song's place, key and sung bars, and the command for the next step. `$CONCERT/found/places.json`
 has every bar's time, under `given` to about a tenth of a second. A cost of 0.48 or more means listen first: perhaps another song or arrangement, or nobody sang it.
+If it says that the bars could not be timed, the place is too short for the song's chords: `given` is then empty, and step 2 writes its own bar times.
 
 ## 2. Cut the song out and check it
 
@@ -50,7 +52,7 @@ $PY src/recordings/align.py --concert $CONCERT/concert.m4a --start 25.0 --end 45
 For the site, put the score's folder there in place of `SONGS-PREFIX` (step 3 tells how to get it); without the
 site, leave it as it is. Listen to `check.wav` in the `--out` folder: the clicks in the right channel
 should fall on the bar lines. If it says the cut starts or ends while the choir sings, move `--start` earlier or
-`--end` later and run it again. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. A line that
+`--end` later and run it again: the bars that come into the cut get step 1's times too. A line that starts with `ASK:` means it doubts something: listen there before you use the cut. A line that
 starts with `listen: the given times` names bars where the two ways are over a second apart. Without `--bars` it writes its own bar times. What each
 warning and option means is in [Lining a cut up with its score](guide/recording-line-up.md).
 

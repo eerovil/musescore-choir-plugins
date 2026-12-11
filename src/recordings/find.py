@@ -18,7 +18,7 @@ given has each bar's time to about a tenth of a second, and its chords' (fine.py
 the timing.json the player reads, with those times.
 
 Needs requirements.txt and ffmpeg. docs/recording-to-score.md says how well it works and what it can't do."""
-import argparse, json, os, shlex, shutil, sys
+import argparse, json, math, os, shlex, shutil, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -30,10 +30,15 @@ LEAD_IN, TAIL = 1.0, 1.5  # s kept before the start and after the singing's end 
 
 
 def bars_of(midi):
-    """A timing.json for a MIDI file: where its time signatures (4/4 without one) put the bar lines."""
+    """A timing.json for a MIDI file: where its time signatures (4/4 without one) put the bar lines. Each bar has its quarters and
+    its end, as Publish writes them: align.py lays the times inside a bar out on them."""
     pm = pretty_midi.PrettyMIDI(midi); end = pm.get_end_time(); at = [float(t) for t in pm.get_downbeats() if t < end - .05]
     if not at: sys.exit(f"{midi}: no notes")
-    return dict(version=1, measures=len(at), duration=end, points=[[t, i, 0.0] for i, t in enumerate(at)])
+    quarters = lambda t: pm.time_to_tick(t) / pm.resolution; points = []
+    for i, (t, z) in enumerate(zip(at, at[1:] + [end])):
+        q, long = quarters(t), quarters(z) - quarters(t)
+        points += [[t, i, 0.0], *([float(pm.tick_to_time(round((q + b) * pm.resolution))), i, float(b)] for b in range(1, math.ceil(long - .01))), [z, i, round(long, 4)]]
+    return dict(version=1, measures=len(at), duration=end, points=points)
 
 
 def collect(scores, to):
@@ -76,13 +81,14 @@ def main(argv=None):
     for r in rows:
         if r["start"] is None: print(f"{r['slug']}: not found"); continue
         given = os.path.join(songs, r["slug"], "bars.json"); start, end = round(max(0, r["start"] - LEAD_IN), 1), round(r["sung_to"] + TAIL, 1)
-        if "given" in r:  # a bar line outside the cut, before or after the singing, is left to align.py
-            with open(given, "w") as f: json.dump(dict(r["given"], bars=[b if start <= b[1] < end else [b[0], None] for b in r["given"]["bars"]]), f)
+        if r.get("given"):
+            with open(given, "w") as f: json.dump(r["given"], f)
         print(f"{r['slug']}: {r['start']:.1f}-{r['end']:.1f} s, key {r['key']:+d}, bars {r['form']}, cost {r['cost']}"
               + (" -- doubtful: listen to it" if r["cost"] >= DOUBTFUL else "")
+              + (" -- its bars could not be timed: align.py's own" if r.get("given") == {} else "")
               + "\n  " + shlex.join([sys.executable, os.path.join(HERE, "align.py"), "--concert", a.recording,
                                      "--start", str(start), "--end", str(end), "--form", r["form"],
-                                     *(["--bars", given] if "given" in r else []),
+                                     *(["--bars", given] if r.get("given") else []),
                                      "--song", os.path.join(songs, r["slug"]), "--song-prefix", "SONGS-PREFIX", "--out", os.path.join(a.out, "cuts", r["slug"])]))
 
 
