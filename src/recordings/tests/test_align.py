@@ -1007,8 +1007,8 @@ class GivenBars(unittest.TestCase):
         self.assertEqual(bars([0.0, None, 4.0, 6.0], [[[0.5, 3.0]], [], [], []]), [0, 3 + 1 / 3, 4, 6])  # after the chord before it
         self.assertEqual(bars([0.0, 2.0, 6.5, None]), [0, 2, 6.5, 7.25])
         self.assertEqual(bars([0.0, 2.0, 4.5, None]), [0, 2, 4.5, 6])  # it fits: kept
-        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a chord past the next bar's own line
-            self.onto([0.0, None, 4.0, 6.0], [[[0.5, 2.5]], [], [], []])
+        with self.assertRaisesRegex(align.Unfit, "bar 1 "):  # a chord past the next bar line
+            self.onto([0.0, 2.0, 4.0, 6.0], [[[0.5, 2.5]], [], [], []])
 
     def line_up(self, bars, parts=None, end=9.0, **more):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
