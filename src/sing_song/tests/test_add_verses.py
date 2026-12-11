@@ -73,6 +73,7 @@ class World:
     def sing(self, a, run_record, manifest, cleaned, out, work, voices, lang, groups, pronounce):
         self.sung += 1
         self.pronounce = pronounce
+        self.read = {p: open(p).read() for p in pronounce.get("CHOIR_WORDS", "").split(os.pathsep) if p}
         assert voices == [sing_song.LOW] and lang == "fi"
         os.makedirs(os.path.join(out, "parts"), exist_ok=True)
         with open(os.path.join(out, "parts", "1-T1.mp3"), "wb") as f:
@@ -292,8 +293,9 @@ def test_the_singer_reads_a_copy_of_the_choirs_readings_taken_once(world, monkey
                                                                           "CHOIR_WORDS": str(words)})
     world.run()
     copy, = world.pronounce["CHOIR_WORDS"].split(os.pathsep)
-    assert copy.startswith(world.out) and json.loads(open(copy).read()) == {"hodie": "hoe dee ay"}
-    assert world.pronounce["SONG_PRONOUNCE"].startswith(world.out)
+    assert copy != str(words) and json.loads(world.read[copy]) == {"hodie": "hoe dee ay"}
+    assert os.path.dirname(world.pronounce["SONG_PRONOUNCE"]) == os.path.dirname(copy)
+    assert not copy.startswith(world.out) and not os.path.exists(copy)   # the run's own, gone after
 
 
 def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monkeypatch):
@@ -304,23 +306,32 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
 
 
 @pytest.mark.parametrize("args", [(), ("--dry-run",)])
-def test_a_file_of_someone_elses_under_out_input_is_kept(world, args):
-    keep = os.path.join(world.out, "input", "keep")
-    os.makedirs(os.path.dirname(keep))
-    with open(keep, "w") as f:
-        f.write("mine")
+def test_no_file_under_out_is_taken_for_the_runs_own_by_its_name(world, args):
+    mine = {}
+    for name in ("cleaned.mscx", "language.json", add_verses.song_places.FILE, "choir-words-0.json", "keep"):
+        mine[os.path.join(world.out, "input", name)] = f"mine: {name}"
+    os.makedirs(os.path.join(world.out, "input"))
+    for path, text in mine.items():
+        with open(path, "w") as f:
+            f.write(text)
     world.run(*args)
-    with open(keep) as f:
-        assert f.read() == "mine"
+    for path, text in mine.items():
+        with open(path) as f:
+            assert f.read() == text
 
 
-def test_an_earlier_runs_copy_of_a_setting_the_song_no_longer_has_is_taken_away(world):
-    stale = os.path.join(world.out, "input", add_verses.song_places.FILE)
-    os.makedirs(os.path.dirname(stale))
-    with open(stale, "w") as f:
-        f.write("{}")
-    world.run("--dry-run")
-    assert not os.path.exists(stale)
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_the_runs_copy_is_gone_when_it_ends_and_after_a_stop(world, monkeypatch, tmp_path, args):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(add_verses.tempfile, "tempdir", str(temp))
+    world.run(*args)
+    assert list(temp.iterdir()) == []
+    world.new["timing"] = ONCE    # fewer rounds than lines: it stops
+    world.cleaned.write_text(score(3))
+    with pytest.raises(SystemExit):
+        world.run(*args)
+    assert list(temp.iterdir()) == []
 
 
 def test_a_cleaned_score_saved_with_a_decomposed_name_is_found(world):

@@ -9,7 +9,7 @@ The song's cleaned score first gets the words of each verse on its own line and 
 play them all (docs/pdf-to-practice-track.md). One run then:
 
 1. Finds out what became of an earlier run that was cut off (switch.settle).
-2. Copies the score and the song's settings into <out>/input/, so an edit made in the app while
+2. Copies the score and the song's settings into a temporary folder of its own, so an edit made in the app while
    it sings changes nothing here, and builds the new version from them, with the part names,
    shared staves, title, credits and voices of the version on the site.
 3. Compares the two (score_export/compare.py). Other bars or tempo stop the run: the recordings
@@ -31,6 +31,7 @@ import os
 import shutil
 import signal
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -77,17 +78,9 @@ def on_site(client, row):
 # ---------------------------------------------------------------------------
 # What the run is made from
 # ---------------------------------------------------------------------------
-INPUT = ("cleaned.mscx", language_check.FILE, song_places.FILE)
-
-
 def freeze(slug, folder):
-    """Copy what the new version is made from into `folder`: (cleaned score, settings).
-    An earlier run's copies are taken away by name and nothing else is: --out may be a folder
-    with other things in it, as in sing_song.clear_bundle."""
-    os.makedirs(folder, exist_ok=True)
-    for name in os.listdir(folder):
-        if name in INPUT or (name.startswith("choir-words-") and name.endswith(".json")):
-            os.remove(os.path.join(folder, name))
+    """Copy what the new version is made from into `folder`, an empty folder of this run's own:
+    (cleaned score, settings)."""
     with state.song_lock(slug):
         song = state.load(slug)
         if song is None:
@@ -296,12 +289,18 @@ def switch_over(a, run_record, client, kind, key, rows, recordings, upload, reco
 
 
 def add(a, run_record, client, out):
-    """The new verses: steps 2 to 5 above."""
+    """The new verses: steps 2 to 5 above. What they are made from is copied into a folder this
+    run makes for itself, outside --out, and takes away when it ends however it ends: nothing under
+    --out is taken for the run's own by its name (#530)."""
+    with tempfile.TemporaryDirectory(prefix=f"verses-{a.slug}-", ignore_cleanup_errors=True) as folder:
+        made_from(a, run_record, client, out, folder)
+
+
+def made_from(a, run_record, client, out, folder):
     rows = site_rows(client, a.slug, a.only)
     parts = one_song(rows)
     is_sung = any(p.get("sung") for p in parts)
     pronounce = sing_song.pronounce_env(a.slug, list(rows))
-    folder = os.path.join(out, "input")
     cleaned, data = freeze(a.slug, folder)
     pronounce, words = freeze_words(pronounce, folder)
     key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words)
