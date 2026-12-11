@@ -205,7 +205,7 @@ def settle(folder, row, y, weights, fill):
     left out; how well the notes heard fit the layout, a frame on average, between two seconds (a frame no chord is on as
     "nothing sung", so both layouts are scored on the same frames); and, for a step laid, how much better its own chords
     fit the frames they are on than nothing sung (-inf: none of them is placed on a frame)."""
-    at, nums, _ = notes_of(folder); B = []; fits = lambda s0, s1: -np.inf; added = lambda k: -np.inf; laid = {}
+    at, nums, _ = notes_of(folder); B = []; fits = lambda s0, s1: -np.inf; own = lambda k: -np.inf; laid = {}
     for k, ((s, _, i), (e, _, j)) in enumerate(zip(row["bars"], row["bars"][1:] + [[row["end"], None, None]])):
         run = range(i, j) if k in fill else [i]; part = np.cumsum([0] + [max(at[x + 1] - at[x], .05) for x in run])
         laid[k] = range(len(B) + 1, len(B) + len(run)); B += [(s + (e - s) * p / part[-1], x) for p, x in zip(part, run)]
@@ -232,7 +232,7 @@ def settle(folder, row, y, weights, fill):
             f0, f1 = (int(np.clip(round((s - cut) * FPS), 0, len(each))) for s in (s0, s1))
             return float(each[f0:f1].mean()) if f1 > f0 else -np.inf
 
-        def added(k):
+        def own(k):  # a laid step's own chords against nothing sung, on their frames
             on = [(m, u, v) for m, (u, v) in enumerate(zip(frames, frames[1:])) if bar[m] + a in laid.get(k, ()) and v > u]
             return float(np.mean(np.concatenate([fit[m, u:v] - rest[u:v] for m, u, v in on]))) if on else -np.inf
         for m, (k, f, sec) in enumerate(zip(bar + a, into, secs)):
@@ -241,7 +241,7 @@ def settle(folder, row, y, weights, fill):
             if t[m + 1] - done_at > PAUSE: inner[k].append([round(float(f + (sec - .03) / max(at[order[k] + 1] - at[order[k]], .05)), 4), round(float(done_at + cut), 3)])
         for k in range(a, 0, -1): lines[k - 1] = min(lines[k - 1], lines[k] - .1)
         for k in range(z, len(lines) - 1): lines[k + 1] = max(lines[k + 1], lines[k] + .1)
-    return [[round(float(s), 3), int(nums[i]), int(i), x] for s, i, x in zip(lines, order, inner)], round(float(lines[-1]), 3), fits, added
+    return [[round(float(s), 3), int(nums[i]), int(i), x] for s, i, x in zip(lines, order, inner)], round(float(lines[-1]), 3), fits, own
 
 
 def added(songs, row, y, weights=EAR):
