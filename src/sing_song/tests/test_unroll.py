@@ -130,3 +130,15 @@ def test_a_text_pair_and_a_real_gap_in_one_bar(tmp_path):
              "<Chord><durationType>quarter</durationType><Lyrics><text>c</text></Lyrics><Note><pitch>76</pitch></Note></Chord></voice>")
     timing = {"points": [[0, 0, 0], [4, 0, 4]], "duration": 4, "measures": 1}
     assert unroll(tmp_path, voice, timing) == [(72, "a", 1.0), (74, "b", 1.0), (None, None, 1.0), (76, "c", 1.0)]
+
+
+def test_a_voice_with_one_line_of_words_sings_it_each_time_whatever_its_number(tmp_path):
+    # #530: the second voice's words stand on line 2, as if they were a second verse
+    def voice(pitch, *lyrics):
+        words = "".join(f"<Lyrics><no>{n}</no><text>{t}</text></Lyrics>" for n, t in lyrics)
+        return (f"<voice><Chord><durationType>whole</durationType>{words}"
+                f"<Note><pitch>{pitch}</pitch></Note></Chord></voice>")
+    timing = {"points": [[0, 0, 0], [4, 0, 4], [4, 0, 0], [8, 0, 4]], "duration": 8, "measures": 1}
+    score = voice(72, (0, "eka"), (1, "toka")) + voice(60, (1, "muu"))
+    assert [n[1] for n in unroll(tmp_path, score, timing, "high")] == ["eka", "toka"]
+    assert [n[1] for n in unroll(tmp_path, score, timing, "low")] == ["muu", "muu"]

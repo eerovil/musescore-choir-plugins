@@ -886,6 +886,7 @@ def test_each_choir_is_published_in_turn_with_the_singer_version(tmp_path, monke
 def no_site(monkeypatch, sung=()):
     """No Cloudflare: the client is a stand-in, and the choirs in `sung` have a sung version."""
     monkeypatch.setattr(publish_song, "site_client", lambda: "client")
+    monkeypatch.setattr(publish_song, "site_lists", lambda client, slug: {})
     asked = []
 
     def sung_choirs(client, slug, choirs):

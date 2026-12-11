@@ -37,6 +37,11 @@ SITE_CHOIRS = """CREATE TABLE choirs (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, public INTEGER NOT NULL DEFAULT 0)"""
 # Migration 0007 (stemmanauhat-cf#73): the test list.
 SITE_STAGING = "ALTER TABLE choirs ADD COLUMN staging INTEGER NOT NULL DEFAULT 0"
+# Migration 0011: the concert recordings.
+SITE_RECORDINGS = """CREATE TABLE recordings (
+  choir TEXT NOT NULL, slug TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, recorded_on TEXT,
+  song_prefix TEXT NOT NULL, prefix TEXT NOT NULL, content TEXT NOT NULL, duration REAL NOT NULL,
+  published_at TEXT NOT NULL, PRIMARY KEY (choir, slug, id))"""
 SEEDED = [("jm", "Joensuun Mieslaulajat", 0), ("naiskuoro", "Naiskuoro", 0),
           ("public", "Esittely", 1)]
 
@@ -60,6 +65,7 @@ class FakeCloudflare:
         # site owns the table, and a publish no longer creates it.
         self.db.execute(SITE_SONGS)
         self.db.execute(SITE_CHOIRS)
+        self.db.execute(SITE_RECORDINGS)
         self.db.executemany("INSERT INTO choirs (id, name, public) VALUES (?, ?, ?)",
                             [c[:3] for c in choirs])
         if staging:
@@ -109,8 +115,11 @@ class FakeCloudflare:
         if path == "/d1/database/db1/query" and method == "POST":
             body = json.loads(request.data)
             try:
-                rows = self.db.execute(body["sql"], body["params"]).fetchall()
+                # a batch is one transaction, as D1's is: all of it or none
+                rows = [self.db.execute(q["sql"], q["params"]).fetchall()
+                        for q in body.get("batch") or [body]][-1]
             except sqlite3.OperationalError as exc:
+                self.db.rollback()
                 raise urllib.error.HTTPError(
                     request.full_url, 400, "Bad Request", {}, io.BytesIO(json.dumps(
                         {"errors": [{"message": f"{exc}: SQLITE_ERROR"}]}).encode()))

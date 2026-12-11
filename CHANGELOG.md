@@ -7,6 +7,12 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: `add_verses.py <slug>` gives a song on the site its missing verses: it checks that only
+  words and repeats changed, sings the song again and moves it, on every list, with its concert
+  recordings. `--dry-run` shows what would change and `--back` undoes it. Publish now warns when a
+  verse is written but never played. (#530)
+- **Singing**: a voice with one line of words in a bar sings it every time through, also when that line
+  is stored as verse 2, as a second voice's words are in some older songs. They used to be left silent. (#530)
 - **Recordings**: new command-line tools find the songs and bars in a choir's recording, one song or a whole
   concert, so the site can show the score along with it. `src/recordings/find.py` finds them with a model
   trained on a male choir's concerts (`choir.pth`, based on Spotify's basic-pitch), and `align.py`, moved here from

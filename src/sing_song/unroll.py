@@ -5,7 +5,7 @@
 timing.json (song-app's publish bundle) lists [seconds, measure (0-based), beat] points in
 playback order, repeats and endings included. The part is read measure by measure as
 extract.py does; each pass through a measure is timed from its own points, and the n-th pass
-sings verse n where the measure has one (else the first verse). A note with no syllable of its
+sings verse n where the measure has one (else its only line, or the first verse). A note with no syllable of its
 own is marked "melisma" when a slur or an extender line carries the syllable over it; otherwise
 the singer repeats the syllable (sing_ufr.py). Each sung note carries its "bar" (1-based) and
 "beat", where it starts in the bar in quarter notes as written (before swing): its place, as
@@ -153,7 +153,9 @@ for k, (m, row) in enumerate(runs):
         last_b, last_s = row[-1]; span = max(1e-9, (measures[m][-1]["b"] if measures[m] else last_b + 1) - last_b)
         return last_s + (nxt - last_s) * (beat - last_b) / span
     p = seen.get(m, 0); seen[m] = p + 1
-    verse = p if any(p in e["verses"] for e in measures[m]) else 0
+    lines = {n for e in measures[m] for n, (text, _) in e["verses"].items() if text}
+    # one line alone is sung every time, also on line 2: a second voice's words may stand there (#530)
+    verse = p if p in lines else next(iter(lines)) if len(lines) == 1 else 0
     for e in measures[m]:
         sec = at(e["b"]) - at(e["a"])
         if e["pitch"] is None:

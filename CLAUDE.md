@@ -105,6 +105,9 @@ line for each user-facing pull request).
 # Rename parts from a part string (S/A/T/B/M/W) and ensure a click/rest staff
 python rename_parts.py score.mscx SSAA -o score_renamed.mscx
 
+# Give a published song its missing verses, keeping its concert recordings (docs/pdf-to-practice-track.md, step 8)
+.venv/bin/python add_verses.py <slug> --dry-run
+
 # Backup all .mscz files to backup/
 ./backup.sh
 ```

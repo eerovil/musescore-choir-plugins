@@ -126,8 +126,19 @@ spoken on one held chord is one syllable: join its words with `‿`. A page that
 under each note of a slurred pair ("wa - ah") uses the slur for phrasing only: take it out with
 `unslur`, which shows up as one too many syllables.
 
-A second verse under a repeated passage is a second entry with `"verse": 2`; the singer sings it
-on the second pass.
+**Every verse the page prints in the language the song is sung in goes in, and the score plays them
+all**, the piano as well as the sung parts. A second verse under a repeated passage is a second
+entry with `"verse": 2`; the singer sings it on the second pass, and the site shows it then. So the
+repeat has to play as many times as there are verses (a `repeat` entry in `fixes.json`, step 3).
+Words count bar by bar: the first time through a bar sings its line 1, the second time line 2.
+
+- A verse that itself holds a repeat plays its bars twice a verse. Two verses then need four lines
+  in those bars: if both times have the same words, write them on both lines.
+- A bar with one line of words, such as a refrain, needs no more: that line is sung every time.
+- Two voices on one staff count apart, so the lower voice's words are not a second verse.
+
+The `bundle:` step warns "a verse is written but not heard" when a bar has more lines than times
+it is played.
 
 A clean writes the score afresh **without the words**. After every `POST .../clean` that comes
 after this step, send the same lyrics JSON again (`songs/<slug>/lyrics.json` holds it). Otherwise
@@ -257,6 +268,31 @@ A part name the site's voice tree does not know stops it; ask the person where i
 `--place "Name=<id>"`, `--place "Name=-"` (no place) or `--place "Name=^<parent>"` (a new place
 under one). Publishing again makes a new version and takes the old one away. Never publish
 piano-only (`--no-sing`) over a sung song.
+
+## 8. Missing verses in a song already on the site
+
+Publishing a song again hides its concert recordings, so a song that only lacks verses goes through
+`add_verses.py` instead (#530). Put the words and repeats in as in steps 3 and 4, change no bar, note
+or tempo, and then:
+
+```bash
+.venv/bin/python add_verses.py <slug> --dry-run    # what would change; changes nothing
+.venv/bin/python add_verses.py <slug>              # sing, upload and switch every list at once
+.venv/bin/python add_verses.py <slug> --back       # the earlier version and its recordings
+```
+
+- It takes the part names, shared staves, title, credits and voices from the site.
+- It stops, changing nothing, when bars, notes or tempo differ from the version on the site, or when
+  a bar is played another number of times than it has lines of words.
+- `look:` lines name bars whose one line is sung every time though another voice has
+  more lines, or whose only line is stored on a later verse: check that it is a refrain or a second voice, not a missing verse.
+- `ASK:` lines (exit 5) name recordings that may show the wrong verse, because the choir sang the
+  verses another number of times or in another order than the score plays them. Listen, then run it
+  again with `--asked --resume`. The recording moves as it is; if its verses are wrong, line it up
+  again (`docs/recording-to-score.md`).
+- Every list and its recordings change in one step at the end. A run cut off before that has changed
+  nothing: run it again with `--resume`.
+- `--only <choir>` does one list. A song sung with `--fold-divisi` needs it here too.
 
 ## Adding a language variant
 

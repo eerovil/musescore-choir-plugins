@@ -125,3 +125,11 @@ opening tempo, the fermata hold and the tempo changes, each only in the copy.
 plays for `repeat`, `voltas`, `dal_segno` and `da_capo`, and that an opening BPM, a
 fermata hold and a tempo change reach MuseScore's clock. `tests/test_files/fermata.mscx`
 is `simple_1_output` with a `timeStretch=3` fermata in measure 1.
+
+- **Verses** (`verses.py`, #530). The n-th time through a bar sings word line n, counted bar by bar
+  and voice by voice; a voice with one line in a bar sings it every time, whatever its number
+  (older songs keep a second voice's words on line 2). `unheard` is Publish's warning, `wrong_lines`
+  what stops `add_verses.py`, `recording_doubts` its `ASK:` lines.
+- **Same music** (`compare.differences(old, new) -> (wrong, said)`, #530): two exported versions,
+  bar by bar. Bars, notes, part names and seconds a bar must match; words, repeats, endings and
+  jumps may differ. `said` is worth a look but stops nothing.
