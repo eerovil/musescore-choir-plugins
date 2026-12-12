@@ -172,8 +172,8 @@ def test_len_fits_a_whole_bar_rest_to_the_kept_length():
     root = _score({1: _sig(5, 8), 2: _sig(5, 8)})
     voice = root.findall("Score/Staff")[1].findall("Measure")[3].find("voice")
     voice.clear()
-    voice.append(etree.fromstring(
-        "<Rest><durationType>measure</durationType><duration>5/8</duration></Rest>"))
+    voice.append(etree.fromstring(                       # no duration of its own yet
+        "<Rest><durationType>measure</durationType></Rest>"))
     apply_fixes(root, [{**REMOVE, "from": "5/8", "to": "3/4", "len": "5/8"}])
     assert voice.findtext("Rest/duration") == "5/8"
 
@@ -196,3 +196,35 @@ def test_len_equal_to_the_new_meter_takes_the_overrides_off():
 def test_len_needs_a_new_signature():
     with pytest.raises(FixError, match="give 'to'"):
         apply_fixes(_score(), [{**REMOVE, "len": "3/4"}])
+
+
+def _quarters(count, sig=""):
+    chords = "".join(f"<Chord><durationType>quarter</durationType><Note><pitch>{60 + i}</pitch>"
+                     f"<tpc>14</tpc></Note></Chord>" for i in range(count))
+    return f"<Measure><voice>{sig}{chords}</voice></Measure>"
+
+
+def test_kymmenen_virran_maas_recorded_entry_replays_on_a_rebuild(tmp_path):
+    """#539 as recorded: a 1/4 pickup, a 4/4 bar, and a five-quarter last bar homr wrote 20/16
+    under the printed 3/2. The entry replays from fixes.json; no note moves."""
+    from src.song_app.pipeline import apply_recorded_fixes
+    parts = "".join(f'<Part><trackName>{n}</trackName><Staff id="{i}"/></Part>'
+                    for i, n in ((1, "S1"), (2, "B2")))
+    staves = "".join(
+        f'<Staff id="{sid}">'
+        + _quarters(1, _sig(4, 4)).replace("<Measure>", '<Measure len="1/4">')
+        + _quarters(4) + _quarters(5, _sig(20, 16)) + "</Staff>" for sid in (1, 2))
+    cleaned = tmp_path / "s_cleaned.mscx"
+    etree.ElementTree(etree.fromstring(
+        f"<museScore version='3.02'><Score>{parts}{staves}</Score></museScore>")).write(str(cleaned))
+    before = [bar_tokens(etree.parse(str(cleaned)).getroot(), s, 3) for s in (1, 2)]
+    (tmp_path / "fixes.json").write_text(json.dumps([
+        {"kind": "timesig", "measure": 3, "from": "20/16", "to": "3/2", "len": "5/4",
+         "why": "the page prints 3/2; the last bar is five quarters, completing the pickup"}]))
+    assert apply_recorded_fixes(str(cleaned), str(tmp_path)) == 1
+    root = etree.parse(str(cleaned)).getroot()
+    assert _signs(root, 3) == [["3/2"], ["3/2"]]
+    assert _signs(root, 1) == [["4/4"], ["4/4"]]
+    assert [[m.get("len") for m in s.findall("Measure")] for s in root.findall("Score/Staff")] \
+        == [["1/4", None, "5/4"]] * 2
+    assert [bar_tokens(root, s, 3) for s in (1, 2)] == before
