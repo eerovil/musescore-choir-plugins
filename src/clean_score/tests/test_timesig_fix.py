@@ -118,7 +118,7 @@ def test_taking_off_a_signature_of_another_length_needs_the_bars_to_fit():
 def test_a_change_of_length_refuses_when_one_governed_bar_is_another_length():
     root = _score({1: _sig(1, 1), 2: _sig(1, 1)})
     _overridden(root, (3,))                       # bar 4 has no override: it is 1/1
-    with pytest.raises(FixError, match="bar 4 on staff 1 is 1 long"):
+    with pytest.raises(FixError, match="bar 4 on staff 1 is 1/1 long, not 3/4"):
         apply_fixes(root, [{**REMOVE, "from": "1/1", "to": "3/4"}])
     assert _signs(root, 3) == [["1/1"], ["1/1"]]
     assert root.findall("Score/Staff")[0].findall("Measure")[2].get("len") == "3/4"

@@ -2765,7 +2765,7 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to, keep=None) -
                  if _bar_length(staff, i) != keep_len]
         if wrong:
             sid, bar_no, has = wrong[0]
-            raise FixError(f"bar {bar_no} on staff {sid} is {has} long, not {keep}; 'len' "
+            raise FixError(f"bar {bar_no} on staff {sid} is {has.numerator}/{has.denominator} long, not {keep}; 'len' "
                            f"only keeps the length every bar the signature governs has now")
         if keep_len == length:
             overridden = [staff.findall("Measure")[i] for staff, bars in governed for i in bars]
@@ -2780,7 +2780,7 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to, keep=None) -
             then = (f"{to}" if to is not None else f"the meter in force, {length},")
             sid, bar_no, has = wrong[0]
             raise FixError(f"{was_n}/{was_d} and {then} give bars of different lengths, "
-                           f"and bar {bar_no} on staff {sid} is {has} long, not {length}; "
+                           f"and bar {bar_no} on staff {sid} is {has.numerator}/{has.denominator} long, not {length.numerator}/{length.denominator}; "
                            f"a change of length is only written where every bar it "
                            f"governs already has the new length")
         overridden = [staff.findall("Measure")[i] for staff, bars in governed
