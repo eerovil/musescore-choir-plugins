@@ -8,7 +8,7 @@ developers are listed under *Behind the scenes*.
 ## Unreleased
 
 - **Recordings**: `fine.py` no longer slides a bar line inside a chord that carries over it (a tied or repeated chord):
-  the chord before the line keeps its printed length and tempo, and any wait goes after the line.
+  the chord before the line keeps its printed length and tempo, and any wait goes after the line. (#545)
 - **Fixes**: a `writeout` entry in a song's `fixes.json` copies a span of bars in as a pass of its own, for a later
   verse the page prints with its own rhythm or notes; later fixes give the copy the page's notes, and a re-clean
   rebuilds it. (#536)
