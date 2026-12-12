@@ -103,3 +103,31 @@ def test_a_tidy_render_shows_the_hidden_rests(tmp_path):
     finally:
         os.remove(tmp)
     assert pipeline._scaled_staff_mscx(str(score), None, 1.0) is None
+
+
+def test_bars_put_in_after_a_break_stay_in_its_system():
+    """A bar put in after the bar a system ends on joins that system, as the lyric map
+    has it, so the break moves to its end (review of #537)."""
+    assert pipeline.moved_breaks([3, 7], [("ins", 4)]) == [4, 8]
+    assert pipeline.moved_breaks([0], [("del", 1)]) == []
+
+
+def test_a_written_out_pass_after_a_break_ends_that_system(tmp_path, monkeypatch):
+    """Jouluriemua's shape in eight bars: bars 2-4 written out after bar 4, where the
+    page's first system ends. The previews and Compare cut after the copy, at bar 7, as
+    the lyric map's (1, 7) and the cleaned score's own break do."""
+    from src.song_app import pdf_systems
+    source = a_score(tmp_path / "in.mscx", 5, {3})
+    fixes(tmp_path, {"kind": "writeout", "first": 2, "last": 4, "measure": 4,
+                     "from": [], "first_from": []})
+    breaks = pipeline.cleaned_line_breaks(str(tmp_path), source)
+    assert breaks == [6]
+    cleaned = a_score(tmp_path / "c.mscx", 8, set(breaks))
+    bounds = [pdf_systems.SystemBounds(index=i, page=1, top=0.1 * i, bottom=0.1 * i + 0.1,
+                                       measure_start=s, measure_end=e)
+              for i, (s, e) in enumerate([(1, 4), (5, 5)], 1)]
+    monkeypatch.setattr(pdf_systems, "load_bounds", lambda d: bounds)
+    monkeypatch.setattr(pipeline, "render_score_pdf", lambda *a, **k: "x.pdf")
+    monkeypatch.setattr(pdf_systems, "rendered_system_bands", lambda *a: [object()] * 2)
+    pairs = pipeline.compare_systems(str(tmp_path), cleaned, breaks)
+    assert [(p["measure_start"], p["measure_end"]) for p in pairs] == [(1, 7), (8, 8)]

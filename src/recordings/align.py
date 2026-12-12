@@ -1058,6 +1058,7 @@ def main() -> None:
     quiet, applause, dt, db, quiet_a = cut["quiet"], cut["applause"], cut["dt"], cut["db"], cut["quiet_a"]
     A_all, P_all, H_all = cut["A"], cut["P"], cut["H"]
     sung_from, sung_to = cut["sung"]
+    sung_to = min(sung_to, duration)    # a frame's end, which can lie past the cut (#540)
     if a.sung_from is not None:
         # Against the end the run will use: a given --sung-to may lie past a detected end that a loud
         # intro made too early; the end itself is checked against this start below.
@@ -1067,9 +1068,12 @@ def main() -> None:
         sung_from = a.sung_from
     # An outro the score lacks (eeron-omat-taskit#344) would stretch the last bars over it.
     if a.sung_to is not None:
-        if not sung_from < a.sung_to <= duration:
+        # The detected end is a frame's end (sung_span), and the frames are centred, so a line-up's
+        # own record can lie one frame past its cut (151.6 s in a 151.5 s cut); given back
+        # (reline.py, #540) it is the cut's end. The record keeps two decimals.
+        if not (sung_from < a.sung_to and round(a.sung_to, 2) <= round(max(duration, len(quiet) * dt), 2)):
             ap.error(f"--sung-to must be after the singing starts ({sung_from:.1f} s) and inside the cut ({duration:.1f} s)")
-        sung_to = a.sung_to
+        sung_to = min(a.sung_to, duration)
     spans = verse_spans(quiet, dt, sung_from, sung_to, a.verses, say)
     say(f"singing {sung_from:.1f}-{sung_to:.1f} s; " + ", ".join(f"{s:.1f}-{e:.1f}" for s, e in spans))
     # A cut that starts or ends while the choir sings has lost its first or last notes
@@ -1261,7 +1265,7 @@ def main() -> None:
     out = {"version": 1, "measures": timing["measures"], "duration": round(duration, 3), "points": points,
            "song_prefix": a.song_prefix,
            "check": {"cost": round(cost_sum / cost_frames, 4), "transpose": transpose,
-                     "sung": [round(sung_from, 2), round(sung_to, 2)], "verses": a.verses, "form": a.form,
+                     "sung": [round(sung_from, 2), min(round(sung_to, 2), round(duration, 3))], "verses": a.verses, "form": a.form,
                      "bar_lengths": [round(float(x), 2) for x in lengths], "said": said,
                      **({"given_bars": True} if a.bars else {})}}
     if not a.no_audio and not a.published_cut:

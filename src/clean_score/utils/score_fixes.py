@@ -251,6 +251,15 @@ refuses. File order holds as for `delbar`: entries after it count the new bar.
     {"kind": "insbar", "measure": 2, "from": [[...], [...], ...],
      "why": "the scan lost the barline between printed bars 2 and 3"}
 
+`writeout` (#536) copies bars `first`-`last` of every staff in after bar `measure`, as a
+pass of their own, for a later verse the page prints with its own rhythm or notes; the
+note fixes after it give the copy the page's notes. `from` is bar `measure` as it reads
+now and `first_from` bar `first`; `verse` moves that line of words to the copy. It counts
+in file order as that many `insbar` entries after `measure`.
+
+    {"kind": "writeout", "first": 2, "last": 21, "measure": 21, "from": [[...], ...],
+     "first_from": [[...], ...], "why": "verse 2 prints even eighths in bars 3 and 6"}
+
 `dropnote` and `addnote` (#358) take one note off chord `index` or put one on, and
 leave its length, its words and its other notes alone. A page often prints an
 optional note in brackets — a low octave, a divisi — and the scan reads it as a real
@@ -303,6 +312,7 @@ silence. Applying one is a person's job — or an agent asked to do it, which is
 the sentence came to be written in the first place. What the file guarantees is
 that the judgement survives the next rebuild.
 """
+import copy
 import logging
 from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
@@ -2182,6 +2192,13 @@ def _add_jump(root: etree._Element, measure_no: int, name, play_repeats: bool) -
     return f"jump {text!r}" + (", repeats played again" if play_repeats else "")
 
 
+def _ends_inside(spanner: etree._Element) -> bool:
+    """Whether a spanner's start points into the bar it ends in, not at its barline.
+
+    A bracket that closes the score ends a bar's length into its last bar."""
+    return (spanner.findtext("next/location/fractions") or "").strip() not in ("", "0")
+
+
 def volta_spans(staff: etree._Element) -> List[Tuple[int, int]]:
     """Each volta on a staff as ``(first bar, last bar)``, bars numbered from 1."""
     spans = []
@@ -2190,8 +2207,7 @@ def volta_spans(staff: etree._Element) -> List[Tuple[int, int]]:
             if spanner.get("type") != "Volta" or spanner.find("Volta") is None:
                 continue
             length = int(spanner.findtext("next/location/measures") or 0)
-            # A bracket that closes the score ends a bar's length into its last bar.
-            if (spanner.findtext("next/location/fractions") or "").strip() not in ("", "0"):
+            if _ends_inside(spanner):
                 length += 1
             spans.append((number, number + max(length, 1) - 1))
     return spans
@@ -2408,14 +2424,24 @@ def _set_bar_length(root: etree._Element, measure_no: int, expect, to) -> str:
 
 
 def bar_moves(fixes: List[Dict]) -> List[Tuple[str, int]]:
-    """The bars ``delbar`` takes out and ``insbar`` puts in, in file order.
+    """The bars ``delbar`` takes out and ``insbar`` and ``writeout`` put in, in file order.
 
     Each is ``("del", bar)`` or ``("ins", after bar)``, in the numbering in force
     where the entry stands in the file.
     """
-    return [("del" if fix["kind"] == "delbar" else "ins", int(fix.get("measure", 0)))
-            for fix in fixes
-            if isinstance(fix, dict) and fix.get("kind") in ("delbar", "insbar")]
+    moves: List[Tuple[str, int]] = []
+    for fix in fixes:
+        if not isinstance(fix, dict):
+            continue
+        kind = fix.get("kind")
+        if kind in ("delbar", "insbar"):
+            moves.append(("del" if kind == "delbar" else "ins", int(fix.get("measure", 0))))
+        elif kind == "writeout":
+            # The copy's bars go in one after another after bar `measure` (#536).
+            after = int(fix.get("measure", 0))
+            count = max(int(fix.get("last", 0)) - int(fix.get("first", 0)) + 1, 0)
+            moves.extend(("ins", after + k) for k in range(count))
+    return moves
 
 
 def after_moves(measure: int, moves: List[Tuple[str, int]]) -> Optional[int]:
@@ -2498,6 +2524,74 @@ def _from_per_staff(expect, staves) -> List[List[str]]:
     return per_staff
 
 
+def _spanners_across(staves, after: int, across_ok: bool):
+    """The spanners reaching across the barline after bar ``after``, before bars go in there.
+
+    Returns ``(lengthen, carry)``: ``lengthen`` the ``(step, partner end marker or None,
+    span)`` of each slur or volta to lengthen by the bars put in, ``carry`` the ``(end
+    marker, staff index)`` of each volta that ends on that barline, whose end marker moves
+    into the first new bar so it keeps its length. A tie across it refuses (a tie cannot
+    jump a bar), and so does every other spanner across it when ``across_ok`` is false.
+    """
+    m = after  # 0-based index of the first bar put in
+    lengthen = []
+    carry = []
+    for n, staff in enumerate(staves):
+        measures = staff.findall("Measure")
+        claimed = set()
+        for i, measure in enumerate(measures):
+            for spanner in measure.iter("Spanner"):
+                if spanner.find("next") is None:
+                    continue
+                kind = spanner.get("type")
+                step = spanner.find("next/location/measures")
+                span = int((step.text if step is not None else "0") or 0)
+                end = i + span
+                if not (i < m <= end):
+                    continue
+                if end >= len(measures):
+                    raise FixError(f"a {(kind or 'spanner').lower()} from bar {i + 1} on staff "
+                                   f"{staff.get('id')} points past the last bar")
+                partner = next(
+                    (sp for sp in measures[end].iter("Spanner")
+                     if sp.get("type") == kind and id(sp) not in claimed
+                     and sp.find("prev") is not None
+                     and (sp.findtext("prev/location/measures") or "0").strip() == str(-span)),
+                    None)
+                if partner is not None:
+                    claimed.add(id(partner))
+                if kind == "Volta" and end == m and not _ends_inside(spanner):
+                    if partner is not None:
+                        carry.append((partner, n))
+                    continue
+                if kind == "Tie":
+                    raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
+                                   f"{staff.get('id')} crosses the barline after bar {after}")
+                if not across_ok:
+                    what = "volta bracket" if kind == "Volta" else (kind or "spanner").lower()
+                    raise FixError(f"a {what} from bar {i + 1} on staff {staff.get('id')} "
+                                   f"runs on past bar {after}, so the copy would land inside "
+                                   "it; write out where nothing crosses that barline")
+                lengthen.append((step, partner, span))
+    return lengthen, carry
+
+
+def _lengthen(lengthen, count: int) -> None:
+    """Lengthen each planned spanner by ``count`` bars, both halves."""
+    for step, partner, span in lengthen:
+        step.text = str(span + count)
+        if partner is not None:
+            partner.find("prev/location/measures").text = str(-(span + count))
+
+
+def _hand_on_breaks(anchor: etree._Element, last: etree._Element) -> None:
+    """Move a line or page break at the end of bar ``anchor`` to ``last``, the last bar
+    put in after it: bars put in join the system of the bar before them, as in the lyric
+    map (`_renumber_meta`) and the previews' moved breaks (`pipeline.moved_breaks`)."""
+    for brk in anchor.findall("LayoutBreak"):
+        last.append(brk)
+
+
 def _insert_bar(root: etree._Element, after: int, expect) -> str:
     """Put an empty bar after bar ``after`` on every staff; the bars after move down one.
 
@@ -2513,7 +2607,6 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         raise FixError("give the 'from' of the bar it goes after, so a re-read that "
                        "found the missing barline does not get a second bar")
     per_staff = _from_per_staff(expect, staves)
-    m = after  # 0-based index of the new bar
     for staff, want in zip(staves, per_staff):
         measures = staff.findall("Measure")
         if not 1 <= after <= len(measures):
@@ -2522,41 +2615,8 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         if found != want:
             raise FixError(f"staff {staff.get('id')} bar {after} reads {found} now, but the "
                            f"fix was recorded against {want}")
-    lengthen = []  # (step, partner end marker or None, span)
-    carry = []     # (volta end marker, the new bar's staff index)
-    for n, staff in enumerate(staves):
-        measures = staff.findall("Measure")
-        claimed = set()
-        for i, measure in enumerate(measures):
-            for spanner in measure.iter("Spanner"):
-                if spanner.find("next") is None:
-                    continue
-                kind = spanner.get("type")
-                step = spanner.find("next/location/measures")
-                span = int((step.text if step is not None else "0") or 0)
-                end = i + span
-                if not (i < m <= end):
-                    continue
-                partner = next(
-                    (sp for sp in measures[end].iter("Spanner")
-                     if sp.get("type") == kind and id(sp) not in claimed
-                     and sp.find("prev") is not None
-                     and (sp.findtext("prev/location/measures") or "0").strip() == str(-span)),
-                    None)
-                if partner is not None:
-                    claimed.add(id(partner))
-                if kind == "Volta" and end == m:
-                    if partner is not None:
-                        carry.append((partner, n))
-                    continue
-                if kind == "Tie":
-                    raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
-                                   f"{staff.get('id')} crosses this barline")
-                lengthen.append((step, partner, span))
-    for step, partner, span in lengthen:
-        step.text = str(span + 1)
-        if partner is not None:
-            partner.find("prev/location/measures").text = str(-(span + 1))
+    lengthen, carry = _spanners_across(staves, after, across_ok=True)
+    _lengthen(lengthen, 1)
     for n, staff in enumerate(staves):
         # The signature as written (4/4, not 1/1), as MuseScore writes a bar rest.
         meter = "4/4"
@@ -2570,6 +2630,7 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         etree.SubElement(rest, "durationType").text = "measure"
         etree.SubElement(rest, "duration").text = meter
         staff.findall("Measure")[after - 1].addnext(bar)
+        _hand_on_breaks(staff.findall("Measure")[after - 1], bar)
         for marker, at in carry:
             if at == n:
                 voice.insert(0, marker)
@@ -2693,6 +2754,242 @@ def _delete_bar(root: etree._Element, measure_no: int, expect) -> str:
     said = f"bar deleted from all {len(staves)} staves, later bars move up one"
     if shortened:
         said += f"; {shortened} spanner(s) across it shortened"
+    return said
+
+
+# The signatures a written-out pass has to start and end in, and how to tell two apart.
+_IN_FORCE = {
+    "Clef": lambda el: (el.findtext("concertClefType") or el.findtext("transposingClefType")
+                        or "").strip(),
+    "KeySig": lambda el: (el.findtext("accidental") or el.findtext("concertKey")
+                          or "0").strip(),
+    "TimeSig": lambda el: ((el.findtext("sigN") or "").strip(),
+                           (el.findtext("sigD") or "").strip()),
+    "Tempo": lambda el: (el.findtext("tempo") or "").strip(),
+}
+# What a written-out pass leaves behind: it plays once, straight through.
+# A line or page break stays with the original bars too: the lyric map puts the copy in the
+# system of the bar it goes after, so a break of its own would print a system the map lacks.
+_NOT_COPIED = ("startRepeat", "endRepeat", "Jump", "Marker", "RehearsalMark", "LayoutBreak")
+
+
+def _leading(measure: etree._Element, tag: str) -> List[etree._Element]:
+    """The ``tag`` elements at the very start of the bar's first voice, before any note."""
+    voice = measure.find("voice")
+    out = []
+    for el in voice if voice is not None else []:
+        if el.tag in ("Chord", "Rest", "Tuplet"):
+            break
+        if el.tag == tag:
+            out.append(el)
+    return out
+
+
+def _in_force(measures: List[etree._Element], upto: int, tag: str):
+    """The last ``tag`` element in ``measures[:upto]``, or None."""
+    last = None
+    for measure in measures[:upto]:
+        for el in measure.iter(tag):
+            last = el
+    return last
+
+
+def _opening(root: etree._Element, staff: etree._Element, tag: str):
+    """What a staff is in before any ``tag`` is written: C major, 4/4, its part's clef.
+
+    MuseScore reads a staff with no key signature as C and one with no clef as its part's
+    clef (else treble). A tempo nobody wrote is the song's own setting, which the score
+    cannot say, so there is none to give back (None).
+    """
+    if tag == "KeySig":
+        el = etree.Element("KeySig")
+        etree.SubElement(el, "accidental").text = "0"
+        return el
+    if tag == "TimeSig":
+        el = etree.Element("TimeSig")
+        etree.SubElement(el, "sigN").text = "4"
+        etree.SubElement(el, "sigD").text = "4"
+        return el
+    if tag == "Clef":
+        from src.clean_score.utils.part_types import part_clef_elements
+        kind = next((c.text.strip() for c in part_clef_elements(root, staff)
+                     if c.text and c.text.strip()), "G")
+        el = etree.Element("Clef")
+        etree.SubElement(el, "concertClefType").text = kind
+        etree.SubElement(el, "transposingClefType").text = kind
+        return el
+    return None
+
+
+def _signature_plan(root: etree._Element, staff: etree._Element, first: int, last: int,
+                    after: int) -> List[Tuple[str, bool, object, object]]:
+    """For each signature kind: ``(tag, drop the copy's own, put at its start, put in the
+    bar after it)``. The copy starts in what its first bar is in, written or not, and the
+    bar after it gets back what bar ``after`` was in. Read before anything changes."""
+    measures = staff.findall("Measure")
+    plan = []
+    for tag in _IN_FORCE:
+        def in_force(upto):
+            found = _in_force(measures, upto, tag)
+            return found if found is not None else _opening(root, staff, tag)
+        at_after = in_force(after)
+        own = _leading(measures[first - 1], tag)
+        start = own[-1] if own else in_force(first - 1)
+        at_end = in_force(last)
+        if (start is None) != (at_after is None) or (at_end is None) != (at_after is None):
+            raise FixError(f"staff {staff.get('id')}: the copy would cross a tempo change "
+                           "from the song's own tempo, which the score does not write; "
+                           "write the opening tempo first")
+        drop = bool(own) and _same(tag, own[-1], at_after)
+        put_start = None if own or _same(tag, start, at_after) else start
+        put_after = None
+        if after < len(measures) and not _leading(measures[after], tag) \
+                and not _same(tag, at_end, at_after):
+            put_after = at_after
+        plan.append((tag, drop, put_start, put_after))
+    return plan
+
+
+def _same(tag: str, a, b) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    return _IN_FORCE[tag](a) == _IN_FORCE[tag](b)
+
+
+def _put_leading(measure: etree._Element, el: etree._Element) -> None:
+    """Put a signature at the start of the bar, in MuseScore's order (clef, key, meter)."""
+    voice = measure.find("voice")
+    if voice is None:
+        voice = etree.SubElement(measure, "voice")
+    order = list(_IN_FORCE)
+    at = 0
+    for n, child in enumerate(voice):
+        if child.tag in ("Chord", "Rest", "Tuplet"):
+            break
+        if child.tag in order and order.index(child.tag) <= order.index(el.tag):
+            at = n + 1
+    voice.insert(at, el)
+
+
+def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
+               expect_first, verse: Optional[int]) -> str:
+    """Copy bars ``first``-``last`` of every staff in after bar ``after`` (#536).
+
+    A later verse that the page prints with its own rhythm or notes cannot share bars
+    with the others, so its pass is written out: the copy is a pass of its own, played
+    once. Repeat signs, D.C./D.S. jumps, coda and segno markers and rehearsal marks stay
+    with the original bars. A slur or tie with a half outside the copied bars loses its
+    half in the copy. The copy starts in the clef, key, meter and tempo its first bar is
+    in, and the bar after it keeps the ones it was in, a signature being added where they
+    differ. ``verse`` (1-based) moves that line of words from the original bars to the
+    copy, where it is the first line, and later lines in the copied bars move up one; a
+    line number is the pass a bar is sung on, so bars outside the copy keep theirs. A
+    ``verse`` with no words in the copied bars refuses. Without it the copy has no words,
+    for the lyric import to fill. A volta in or into the copied bars refuses (an ending
+    is a pass of its own: write out the bars before it), and so does any slur, tie or
+    volta across the barline the copy goes in at (the copy would land inside it). A
+    volta ending on bar ``after`` still ends there.
+    """
+    staves = _all_staves(root)
+    if not staves:
+        raise FixError("the score has no staves")
+    if not 1 <= first <= last:
+        raise FixError(f"'first' {first} and 'last' {last} are not a span of bars")
+    if after < last:
+        raise FixError(f"the copy goes after the bars it copies: 'measure' {after} is "
+                       f"before 'last' {last}")
+    if not expect or not expect_first:
+        raise FixError("give 'from' (bar 'measure' as it reads now) and 'first_from' (bar "
+                       "'first'), so a re-read that moved the bars copies nothing")
+    if verse is not None and verse < 1:
+        raise FixError(f"'verse' {verse} is not a verse number")
+    count = last - first + 1
+    for bar, want_all, key in ((after, expect, "from"), (first, expect_first, "first_from")):
+        for staff, want in zip(staves, _from_per_staff(want_all, staves)):
+            measures = staff.findall("Measure")
+            if not 1 <= max(bar, last) <= len(measures):
+                raise FixError(f"staff {staff.get('id')} has no measure {max(bar, last)}")
+            found = _bar_tokens(measures[bar - 1])
+            if found != want:
+                raise FixError(f"staff {staff.get('id')} bar {bar} reads {found} now, but "
+                               f"'{key}' was recorded against {want}")
+    for staff in staves:
+        for start, end in volta_spans(staff):
+            if start <= last and end >= first:
+                raise FixError(f"a volta bracket over bars {start}-{end} on staff "
+                               f"{staff.get('id')} is in the bars to copy; write out the "
+                               "bars before the ending")
+    line = None if verse is None else verse - 1
+    if line is not None and not any(
+            int((lyric.findtext("no") or "0").strip() or 0) == line
+            for staff in staves for bar in staff.findall("Measure")[first - 1:last]
+            for lyric in bar.iter("Lyrics")):
+        raise FixError(f"verse {verse} has no words in bars {first}-{last}")
+    # Look first, change after, as `insbar` does.
+    signatures = [_signature_plan(root, staff, first, last, after) for staff in staves]
+    _, carry = _spanners_across(staves, after, across_ok=False)
+    dropped = 0
+    words = 0
+    for n, staff in enumerate(staves):
+        measures = staff.findall("Measure")
+        copies = [copy.deepcopy(measures[i]) for i in range(first - 1, last)]
+        for k, bar in enumerate(copies):
+            for tag in _NOT_COPIED:
+                for el in list(bar.iter(tag)):
+                    el.getparent().remove(el)
+            for spanner in list(bar.iter("Spanner")):
+                half = "next" if spanner.find("next") is not None else "prev"
+                if spanner.find(half) is None:
+                    continue
+                reach = k + int(spanner.findtext(f"{half}/location/measures") or 0)
+                if not 0 <= reach < count:
+                    spanner.getparent().remove(spanner)
+                    dropped += 1
+            for lyric in list(bar.iter("Lyrics")):
+                no = int((lyric.findtext("no") or "0").strip() or 0)
+                if line is None or no != line:
+                    lyric.getparent().remove(lyric)
+                    continue
+                words += 1
+                for el in lyric.findall("no"):
+                    lyric.remove(el)
+        if line is not None:
+            for bar in measures[first - 1:last]:
+                for lyric in list(bar.iter("Lyrics")):
+                    el = lyric.find("no")
+                    no = int(((el.text if el is not None else None) or "0").strip() or 0)
+                    if no == line:
+                        lyric.getparent().remove(lyric)
+                    elif no > line:
+                        if no - 1 == 0:
+                            lyric.remove(el)
+                        else:
+                            el.text = str(no - 1)
+        # The copy starts in what its first bar is in, and hands back what bar `after` was in.
+        for tag, drop, put_start, put_after in signatures[n]:
+            if drop:
+                for el in _leading(copies[0], tag):
+                    el.getparent().remove(el)
+            if put_start is not None:
+                _put_leading(copies[0], copy.deepcopy(put_start))
+            if put_after is not None:
+                _put_leading(measures[after], copy.deepcopy(put_after))
+        anchor = measures[after - 1]
+        _hand_on_breaks(anchor, copies[-1])
+        for bar in copies:
+            anchor.addnext(bar)
+            anchor = bar
+        for marker, at in carry:
+            if at == n:
+                copies[0].find("voice").insert(0, marker)
+    for k in range(count):
+        _renumber_meta(root, after + k, inserted=True)
+    said = (f"bars {first}-{last} written out after bar {after} on all {len(staves)} staves "
+            f"({count} bars)")
+    if line is not None:
+        said += f"; verse {verse}'s words moved to the copy ({words} syllables)"
+    if dropped:
+        said += f"; {dropped} slur or tie half reaching out of the copy left off"
     return said
 
 
@@ -2941,6 +3238,19 @@ def apply_fixes(root: etree._Element, fixes: List[Dict]) -> List[str]:
                 what = _insert_bar(root, measure, fix.get("from"))
             except FixError as exc:
                 raise FixError(f"m{measure} (insbar): {exc}") from None
+            done.append(f"m{measure}: {what} — {fix.get('why', 'no reason recorded')}")
+            continue
+        if kind == "writeout":
+            measure = int(fix["measure"])
+            try:
+                what = _write_out(root, int(fix["first"]), int(fix["last"]), measure,
+                                  fix.get("from"), fix.get("first_from"),
+                                  int(fix["verse"]) if fix.get("verse") is not None else None)
+            except (KeyError, ValueError, TypeError) as exc:
+                if isinstance(exc, FixError):
+                    raise FixError(f"m{measure} (writeout): {exc}") from None
+                raise FixError(f"m{measure} (writeout): give 'first' and 'last' as bar "
+                               f"numbers ({exc})") from None
             done.append(f"m{measure}: {what} — {fix.get('why', 'no reason recorded')}")
             continue
         if kind == "delbar":
