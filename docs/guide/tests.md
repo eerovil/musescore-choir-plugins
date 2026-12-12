@@ -311,6 +311,12 @@ Key test modules:
   file order, `from` is strict, a bar with music or a spanner end in it refuses, the
   per-system lyric map and the removed-slur records lose the bar, `insbar` puts an
   empty bar in with the same care (Kristallen's insert-then-delete in file order), the entry replays on a rebuild, and a pick recorded after it survives the next clean.
+- `test_writeout.py` — added for #536: the copy goes in on every staff after the bar
+  named, plays once (no repeat sign, jump or rehearsal mark), loses the slur and tie halves
+  reaching out of it, starts and ends in the key in force (a signature added or dropped),
+  takes one verse's words or none, later fixes and `bar_moves` count its bars, the lyric map
+  grows the system before it, and it refuses a wrong `from`, a volta in the bars or a tie
+  across the barline it goes in at.
 - `test_chord_notes.py` — added for #358: `dropnote` takes one note off and keeps the
   chord's length and words, a tie into or out of the note loses both halves, the last
   note refuses; `addnote` lands in pitch order spelt by an octave, the key or `tpc`, and

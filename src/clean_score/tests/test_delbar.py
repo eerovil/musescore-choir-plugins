@@ -295,6 +295,14 @@ def test_an_inserted_bar_is_empty_on_every_staff_and_the_brackets_follow(root):
     assert _measure(root, 1, 4).find("endRepeat") is not None
 
 
+def test_a_break_on_the_bar_before_moves_to_the_inserted_bar(root):
+    """The new bar joins that bar's system, as in the lyric map (review of #537)."""
+    etree.SubElement(etree.SubElement(_measure(root, 1, 1), "LayoutBreak"), "subtype").text = "line"
+    apply_fixes(root, [dict(INSBAR)])
+    assert [m for m in range(1, 7) if _measure(root, 1, m).find("LayoutBreak") is not None] \
+        == [2]
+
+
 def test_kristallens_two_fixes_in_file_order_then_the_new_bar_is_written(root):
     fill = {"kind": "bar", "staff": 1, "measure": 2, "from": ["measure:R"],
             "to": [{"value": "note_2", "pitches": [61], "tpcs": [21]},
