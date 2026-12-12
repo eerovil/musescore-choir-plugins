@@ -76,10 +76,18 @@ def one_song(rows):
     return next(iter(rows.values()))["parts"]
 
 
-def on_site(client, row):
-    """A live version as compare.differences() takes it."""
-    return {"musicxml": client.get(row["prefix"] + "score.musicxml"),
-            "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": row["parts"]}
+def on_site(client, row, layout=()):
+    """A live version as compare.differences() takes it. A row that does not say which staff each
+    part is on (one published before the site's parts kept it) takes the staves from `layout`, the
+    new version's parts, when its score has as many staves: build() shared them as the song's
+    settings do, as the first publish did (#543)."""
+    musicxml = client.get(row["prefix"] + "score.musicxml")
+    parts = row["parts"]
+    staves = {p["staff"] for p in layout if "staff" in p}
+    if staves and not any("staff" in p for p in parts) and musicxml.count(b"<part id") == len(staves):
+        where = {p["name"]: {k: p[k] for k in ("staff", "voices") if k in p} for p in layout}
+        parts = [{**p, **where.get(p["name"], {})} for p in parts]
+    return {"musicxml": musicxml, "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": parts}
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +140,9 @@ def fingerprint(a, folder, data, version, words):
 
 
 def build(a, cleaned, data, title, out, parts):
-    """The new version's bundle in `out`, with the parts as the site has them."""
+    """The new version's bundle in `out`, with the parts as the site has them. A site row that says
+    no part's staff leaves the shared staves to the song's settings (`staff_groups`), as its first
+    publish had them (#543)."""
     staves = {}
     for part in parts:
         if "staff" in part:
@@ -144,7 +154,7 @@ def build(a, cleaned, data, title, out, parts):
                  + (": if it was sung with its divisi lines folded, add --fold-divisi" if count > len(parts) else ""))
     manifest, groups = sing_song.bundle_from(
         cleaned, data, a.slug, title, out, folded, names=[p["name"] for p in parts],
-        staff_groups=[names for names in staves.values() if len(names) > 1])
+        staff_groups=[names for names in staves.values() if len(names) > 1] if staves else None)
     with open(os.path.join(out, "score.musicxml"), "rb") as f:
         musicxml = f.read()
     with open(os.path.join(out, "timing.json"), encoding="utf-8") as f:
@@ -328,7 +338,7 @@ def made_from(a, run_record, client, out, folder):
     voices = sung_by(parts, data, folded or cleaned) if is_sung else []
     wrong, live, changed = [], {}, {}
     for choir, row in rows.items():
-        live[choir] = on_site(client, row)
+        live[choir] = on_site(client, row, new["parts"])
         stops, other, notes = compare.differences(live[choir], new)
         if a.new_bars and stops and stops[0].startswith(compare.OTHER_BARS):
             # another bar count is what --new-bars is for: every recording is lined up with it again.
@@ -484,10 +494,11 @@ def back(a, run_record, client, out):
             # what came along from the earlier version goes back to it as it is
             later = [r for r in found if r["choir"] == choir and switch.cut(r) not in made[choir]["recordings"]]
             if later:
-                was = on_site(client, row)
+                now = on_site(client, rows[choir])
+                was = on_site(client, row, now["parts"])
                 lines = {bar for bar, n in compare.word_numbers(was["musicxml"]).items() if n > 1}
                 doubted = questions(client, later, was["timing"], lines)
-                stops, other, _ = compare.differences(on_site(client, rows[choir]), was)
+                stops, other, _ = compare.differences(now, was)
                 if stops or other:
                     # made against other notes: whether it sings with the earlier ones only a listen tells
                     doubted += [{**switch.cut(r), "name": r["name"], "doubts": ["the notes changed"],

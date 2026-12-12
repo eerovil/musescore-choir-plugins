@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: `add_verses.py` keeps a song's shared staves when the site's record of its parts does not say which
+  staff each part is on: it takes them from the song's own settings, as the first publish did, and compares the notes
+  part by part rightly. (#543)
 - **Recordings**: `fine.py` trusts a heard note start more right after the choir breathes or pauses, so a bar line
   lands where the choir comes back in rather than a little after it. (#538)
 - **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings

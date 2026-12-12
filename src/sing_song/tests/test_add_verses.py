@@ -311,6 +311,42 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
     assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]
 
 
+@pytest.mark.parametrize("site, groups", [
+    # the site's row names no staff: the song's own staff_groups are taken, as its first publish did (#543)
+    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], None),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 0}, {"name": "C", "staff": 1}], [["A", "B"]]),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 1}, {"name": "C", "staff": 2}], []),
+])
+def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_does(monkeypatch, tmp_path, site, groups):
+    given = {}
+
+    def bundle_from(cleaned, data, slug, title, out, folded, names, staff_groups):
+        given.update(names=names, staff_groups=staff_groups)
+        (tmp_path / "score.musicxml").write_bytes(b"<score/>")
+        (tmp_path / "timing.json").write_text("{}")
+        return {"parts": []}, None
+    monkeypatch.setattr(sing_song, "bundle_from", bundle_from)
+    monkeypatch.setattr(publish, "score_parts", lambda cleaned: ["A", "B", "C"])
+    a = type("A", (), {"slug": "laulu", "fold_divisi": False})()
+    add_verses.build(a, "c.mscx", {}, "Laulu", str(tmp_path), site)
+    assert given == {"names": ["A", "B", "C"], "staff_groups": groups}
+
+
+@pytest.mark.parametrize("staves, taken", [(2, True), (3, False)])
+def test_a_live_row_naming_no_staff_takes_the_new_versions_staves(staves, taken):
+    files = {"p/score.musicxml": b"<score>" + b'<part id="P"/>' * staves + b"</score>", "p/timing.json": b"{}"}
+    client = type("C", (), {"get": lambda self, key: files[key]})()
+    row = {"prefix": "p/", "parts": [{"name": "A", "sung": True}, {"name": "B", "sung": True}, {"name": "C"}]}
+    layout = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "B", "staff": 0, "voices": [2]},
+              {"name": "C", "staff": 1}]
+    live = add_verses.on_site(client, row, layout)
+    if taken:
+        assert live["parts"] == [{"name": "A", "sung": True, "staff": 0, "voices": [1]},
+                                 {"name": "B", "sung": True, "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
+    else:   # a score with other staves than the new one: nothing to go by, the row as it is
+        assert live["parts"] == row["parts"]
+
+
 @pytest.mark.parametrize("args", [(), ("--dry-run",)])
 def test_no_file_under_out_is_taken_for_the_runs_own_by_its_name(world, args):
     mine = {}
