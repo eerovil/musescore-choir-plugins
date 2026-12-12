@@ -40,6 +40,8 @@ import tempfile
 import time
 import unicodedata
 
+from lxml import etree
+
 from src.score_export import compare, verses
 from src.recordings import private
 from src.sing_song import language_check, main as sing_song, progress
@@ -79,15 +81,25 @@ def one_song(rows):
 def on_site(client, row, layout=()):
     """A live version as compare.differences() takes it. A row that does not say which staff each
     part is on (one published before the site's parts kept it) takes the staves from `layout`, the
-    new version's parts, when its score has as many staves: build() shared them as the song's
-    settings do, as the first publish did (#543)."""
+    new version's parts, when its score draws the very same staves: each staff named by its parts
+    joined with "/", as a shared staff is exported (#543). Otherwise the row is taken as it is."""
     musicxml = client.get(row["prefix"] + "score.musicxml")
     parts = row["parts"]
-    staves = {p["staff"] for p in layout if "staff" in p}
-    if staves and not any("staff" in p for p in parts) and musicxml.count(b"<part id") == len(staves):
+    if not any("staff" in p for p in parts) and _same_staves(musicxml, layout):
         where = {p["name"]: {k: p[k] for k in ("staff", "voices") if k in p} for p in layout}
         parts = [{**p, **where.get(p["name"], {})} for p in parts]
     return {"musicxml": musicxml, "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": parts}
+
+
+def _same_staves(musicxml, layout):
+    """Whether this score's staves are the ones `layout` puts its parts on, staff by staff."""
+    if not layout or not all("staff" in p for p in layout):
+        return False
+    names = {}
+    for p in layout:
+        names.setdefault(p["staff"], []).append(p["name"])
+    drawn = [n or "" for n in etree.fromstring(musicxml).xpath("part-list/score-part/part-name/text()")]
+    return sorted(names) == list(range(len(names))) and drawn == ["/".join(names[i]) for i in sorted(names)]
 
 
 # ---------------------------------------------------------------------------
@@ -126,10 +138,30 @@ def freeze_words(pronounce, folder):
                 SONG_PRONOUNCE=os.path.join(folder, song_places.FILE)), copies
 
 
+def shared_groups(a, data, parts):
+    """The staves the new version shares, as one canonical value: the site's when its parts name
+    them, else the song's own staff_groups (None when unsaved: the page decides), and none for a
+    folded score, whose staves bundle_from works out itself."""
+    if any("staff" in p for p in parts):
+        staves = {}
+        for p in parts:
+            if "staff" in p:
+                staves.setdefault(p["staff"], []).append(p["name"])
+        groups = list(staves.values())
+    elif a.fold_divisi:
+        return []
+    else:
+        groups = (data.get("publish") or {}).get("staff_groups")
+        if groups is None:
+            return None
+    return sorted(sorted(g) for g in groups if len(g) > 1)
+
+
 def fingerprint(a, folder, data, version, words, parts):
     """Names everything a version is made from, so that a second run knows its own work.
-    `words` are the choirs' files of readings; `parts` the site's, whose staves the song's own
-    staff_groups stand in for when they name none (#543)."""
+    `words` are the choirs' files of readings; `parts` the site's. The shared staves are named
+    alike whether they came from the song's settings (a row naming no staff) or from the row the
+    switch then wrote, so a second run of the same score still finds its own work (#543)."""
     digest = hashlib.sha256()
     for path in [os.path.join(folder, n) for n in ("cleaned.mscx", language_check.FILE, song_places.FILE)] + words:
         digest.update((state.file_fingerprint(path) or "none").encode())
@@ -137,9 +169,10 @@ def fingerprint(a, folder, data, version, words, parts):
     digest.update(json.dumps([version, a.fold_divisi, a.lang_from, a.allow_silent, settings.get("gradual"),
                               [s.get(k) for s in (settings, record) for k in ("bpm", "tempo_changes")]],
                              sort_keys=True).encode())
-    if takes_song_staves(a, parts):
-        # named only when taken, so that the key of a version that did not take them stays as it was
-        digest.update(json.dumps(["staff_groups", settings.get("staff_groups")]).encode())
+    groups = shared_groups(a, data, parts)
+    if groups != []:
+        # none shared adds nothing, so that the key of such a version stays as it was
+        digest.update(json.dumps(["staff_groups", groups]).encode())
     return digest.hexdigest()
 
 

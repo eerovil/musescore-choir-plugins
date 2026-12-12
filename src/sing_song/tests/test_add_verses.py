@@ -327,14 +327,32 @@ def test_a_folded_score_shares_no_staves_the_site_names_none_of(monkeypatch, tmp
     _build(monkeypatch, tmp_path, [{"name": "A"}, {"name": "B"}], [], fold=True)
 
 
-def test_the_key_names_the_songs_staves_only_when_they_are_taken(tmp_path):
-    a = type("A", (), {"fold_divisi": False, "lang_from": None, "allow_silent": False})()
-    keys = {(groups, staff): add_verses.fingerprint(a, str(tmp_path), {"publish": {"staff_groups": groups}}, None, [],
-                                                    [{"name": "A", **({"staff": 0} if staff else {})}])
-            for groups in (None, (("A", "B"),)) for staff in (False, True)}
-    assert keys[None, False] != keys[(("A", "B"),), False]      # another pairing is another version
-    assert keys[None, True] == keys[(("A", "B"),), True] == add_verses.fingerprint(
-        a, str(tmp_path), {}, None, [], [{"name": "A", "staff": 0}])   # untaken: the key as it was
+def _key(tmp_path, parts, groups=None, fold=False):
+    a = type("A", (), {"fold_divisi": fold, "lang_from": None, "allow_silent": False})()
+    data = {"publish": {"staff_groups": groups}} if groups is not None else {}
+    return add_verses.fingerprint(a, str(tmp_path), data, None, [], parts)
+
+
+LEGACY = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+WRITTEN = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "B", "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
+
+
+def test_a_second_run_after_the_switch_wrote_the_staves_finds_its_own_work(tmp_path):
+    # the first run reads a row naming no staff and takes the song's pairing; its switch writes the
+    # manifest's parts, staves named (switch.py), so the second run reads those: the key is the same
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) == _key(tmp_path, WRITTEN, [["A", "B"]])
+    assert _key(tmp_path, WRITTEN, [["A", "B"]]) == _key(tmp_path, WRITTEN)   # the site's rule then
+
+
+def test_another_pairing_before_the_switch_is_another_version(tmp_path):
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY, [["B", "C"]])
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY)    # unsaved: the page decides
+
+
+def test_a_version_sharing_no_staff_keeps_the_key_it_had(tmp_path):
+    alone = [{"name": "A", "staff": 0}, {"name": "B", "staff": 1}]
+    assert _key(tmp_path, alone) == _key(tmp_path, alone, [["A", "B"]])
+    assert _key(tmp_path, LEGACY, fold=True) == _key(tmp_path, LEGACY, [["A", "B"]], fold=True)   # folded: unread
 
 
 def _build(monkeypatch, tmp_path, site, groups, fold):
@@ -352,19 +370,41 @@ def _build(monkeypatch, tmp_path, site, groups, fold):
     assert given == {"names": [p["name"] for p in site], "staff_groups": groups}
 
 
-@pytest.mark.parametrize("staves, taken", [(2, True), (3, False)])
-def test_a_live_row_naming_no_staff_takes_the_new_versions_staves(staves, taken):
-    files = {"p/score.musicxml": b"<score>" + b'<part id="P"/>' * staves + b"</score>", "p/timing.json": b"{}"}
-    client = type("C", (), {"get": lambda self, key: files[key]})()
+def _drawn(*names):
+    return ("<score-partwise><part-list>" + "".join(
+        f'<score-part id="P{i}"><part-name>{n}</part-name></score-part>' for i, n in enumerate(names))
+        + "</part-list>" + "".join(f'<part id="P{i}"/>' for i in range(len(names))) + "</score-partwise>").encode()
+
+
+class _Client:
+    def __init__(self, xml):
+        self.files = {"p/score.musicxml": xml, "p/timing.json": b"{}"}
+
+    def get(self, key):
+        return self.files[key]
+
+
+@pytest.mark.parametrize("drawn, taken", [
+    (("A/B", "C"), True),
+    (("A/C", "B"), False),     # as many staves, other parts on them: B and C's notes are not relabelled
+    (("A", "B", "C"), False),
+    (("B/A", "C"), False),     # the upper voice is another part
+])
+def test_a_live_row_naming_no_staff_takes_the_new_staves_only_where_the_score_draws_them(drawn, taken):
     row = {"prefix": "p/", "parts": [{"name": "A", "sung": True}, {"name": "B", "sung": True}, {"name": "C"}]}
-    layout = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "B", "staff": 0, "voices": [2]},
-              {"name": "C", "staff": 1}]
-    live = add_verses.on_site(client, row, layout)
+    live = add_verses.on_site(_Client(_drawn(*drawn)), row, WRITTEN)
     if taken:
         assert live["parts"] == [{"name": "A", "sung": True, "staff": 0, "voices": [1]},
                                  {"name": "B", "sung": True, "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
-    else:   # a score with other staves than the new one: nothing to go by, the row as it is
+    else:
         assert live["parts"] == row["parts"]
+
+
+def test_back_compares_an_earlier_score_with_other_shared_staves_by_its_own_row():
+    # --back: the current version shares A+C, the earlier one A/B; the earlier row is left as it is
+    now = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "C", "staff": 0, "voices": [2]}, {"name": "B", "staff": 1}]
+    row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}, {"name": "C"}]}
+    assert add_verses.on_site(_Client(_drawn("A/B", "C")), row, now)["parts"] == row["parts"]
 
 
 @pytest.mark.parametrize("args", [(), ("--dry-run",)])
