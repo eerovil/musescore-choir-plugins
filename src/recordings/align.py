@@ -1058,6 +1058,7 @@ def main() -> None:
     quiet, applause, dt, db, quiet_a = cut["quiet"], cut["applause"], cut["dt"], cut["db"], cut["quiet_a"]
     A_all, P_all, H_all = cut["A"], cut["P"], cut["H"]
     sung_from, sung_to = cut["sung"]
+    sung_to = min(sung_to, duration)    # a frame's end, which can lie past the cut (#540)
     if a.sung_from is not None:
         # Against the end the run will use: a given --sung-to may lie past a detected end that a loud
         # intro made too early; the end itself is checked against this start below.

@@ -337,6 +337,10 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(t["check"]["sung"][1], round(duration, 2))
         with self.assertRaises(subprocess.CalledProcessError):
             run(parts, 1, extra=("--sung-to", f"{duration + 0.2:.1f}"))
+        # nor does an end it finds itself go past the cut, with singing up to the last sample
+        t = {}
+        run([silence(1), sung(2.0)], 1, keep=t)
+        self.assertLessEqual(t["check"]["sung"][1], t["duration"])
 
     def test_part_of_the_song_repeated(self):
         """Bars 3-4 sung again (#344): --form lines the score up in that order, each bar
