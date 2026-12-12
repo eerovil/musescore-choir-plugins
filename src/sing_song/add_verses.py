@@ -91,13 +91,20 @@ def on_site(client, row, layout=()):
     return {"musicxml": musicxml, "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": parts}
 
 
+def _by_staff(parts):
+    """{staff: its parts' names, upper voice first}: the order a shared staff is labelled in
+    (score.merge_staves gives the upper part the odd voices)."""
+    names = {}
+    for p in sorted((p for p in parts if "staff" in p), key=lambda p: min(p.get("voices") or [0])):
+        names.setdefault(p["staff"], []).append(p["name"])
+    return names
+
+
 def _same_staves(musicxml, layout):
     """Whether this score's staves are the ones `layout` puts its parts on, staff by staff."""
     if not layout or not all("staff" in p for p in layout):
         return False
-    names = {}
-    for p in layout:
-        names.setdefault(p["staff"], []).append(p["name"])
+    names = _by_staff(layout)
     drawn = [n or "" for n in etree.fromstring(musicxml).xpath("part-list/score-part/part-name/text()")]
     return sorted(names) == list(range(len(names))) and drawn == ["/".join(names[i]) for i in sorted(names)]
 
@@ -138,23 +145,17 @@ def freeze_words(pronounce, folder):
                 SONG_PRONOUNCE=os.path.join(folder, song_places.FILE)), copies
 
 
-def shared_groups(a, data, parts):
-    """The staves the new version shares, as one canonical value: the site's when its parts name
-    them, else the song's own staff_groups (None when unsaved: the page decides), and none for a
-    folded score, whose staves bundle_from works out itself."""
+def shared_groups(a, parts, data):
+    """The staves the new version shares, upper part first, as build() passes them: the site's when
+    its parts name them; else the song's own staff_groups, and none when it saved none (as before
+    #543: the page does not pair them by itself); and none for a folded score."""
     if any("staff" in p for p in parts):
-        staves = {}
-        for p in parts:
-            if "staff" in p:
-                staves.setdefault(p["staff"], []).append(p["name"])
-        groups = list(staves.values())
+        groups = list(_by_staff(parts).values())
     elif a.fold_divisi:
         return []
     else:
-        groups = (data.get("publish") or {}).get("staff_groups")
-        if groups is None:
-            return None
-    return sorted(sorted(g) for g in groups if len(g) > 1)
+        groups = (data.get("publish") or {}).get("staff_groups") or []
+    return [list(g) for g in groups if len(g) > 1]
 
 
 def fingerprint(a, folder, data, version, words, parts):
@@ -169,27 +170,16 @@ def fingerprint(a, folder, data, version, words, parts):
     digest.update(json.dumps([version, a.fold_divisi, a.lang_from, a.allow_silent, settings.get("gradual"),
                               [s.get(k) for s in (settings, record) for k in ("bpm", "tempo_changes")]],
                              sort_keys=True).encode())
-    groups = shared_groups(a, data, parts)
-    if groups != []:
+    groups = sorted(shared_groups(a, parts, data))
+    if groups:
         # none shared adds nothing, so that the key of such a version stays as it was
         digest.update(json.dumps(["staff_groups", groups]).encode())
     return digest.hexdigest()
 
 
-def takes_song_staves(a, parts):
-    """Whether build() shares the staves as the song's settings do: the site's parts name no staff,
-    and the divisi lines are not folded (bundle_from reads no staff_groups for a folded score)."""
-    return not a.fold_divisi and not any("staff" in p for p in parts)
-
-
 def build(a, cleaned, data, title, out, parts):
-    """The new version's bundle in `out`, with the parts as the site has them. A site row that says
-    no part's staff leaves the shared staves to the song's settings (`staff_groups`), as its first
-    publish had them (#543)."""
-    staves = {}
-    for part in parts:
-        if "staff" in part:
-            staves.setdefault(part["staff"], []).append(part["name"])
+    """The new version's bundle in `out`, with the parts and shared staves as the site has them; for
+    a row that names no staff, as the song's settings save them (shared_groups, #543)."""
     folded = sing_song.folded_path(out, a.slug) if a.fold_divisi else None
     count = len(publish.score_parts(cleaned))
     if not folded and count != len(parts):
@@ -197,7 +187,7 @@ def build(a, cleaned, data, title, out, parts):
                  + (": if it was sung with its divisi lines folded, add --fold-divisi" if count > len(parts) else ""))
     manifest, groups = sing_song.bundle_from(
         cleaned, data, a.slug, title, out, folded, names=[p["name"] for p in parts],
-        staff_groups=None if takes_song_staves(a, parts) else [names for names in staves.values() if len(names) > 1])
+        staff_groups=shared_groups(a, parts, data))
     with open(os.path.join(out, "score.musicxml"), "rb") as f:
         musicxml = f.read()
     with open(os.path.join(out, "timing.json"), encoding="utf-8") as f:

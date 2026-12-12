@@ -311,14 +311,20 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
     assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]
 
 
-@pytest.mark.parametrize("site, groups", [
+@pytest.mark.parametrize("site, saved, groups", [
     # the site's row names no staff: the song's own staff_groups are taken, as its first publish did (#543)
-    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], None),
-    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 0}, {"name": "C", "staff": 1}], [["A", "B"]]),
-    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 1}, {"name": "C", "staff": 2}], []),
+    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], [["B", "A"]], [["B", "A"]]),
+    # ... and with none saved none are shared, as before: the page pairs nothing by itself
+    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], None, []),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 0}, {"name": "C", "staff": 1}], None, [["A", "B"]]),
+    # a pair is passed upper voice first, as it is drawn
+    ([{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}],
+     [["A", "B"]], [["B", "A"]]),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 1}, {"name": "C", "staff": 2}], [["A", "B"]], []),
 ])
-def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_does(monkeypatch, tmp_path, site, groups):
-    _build(monkeypatch, tmp_path, site, groups, fold=False)
+def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_saved_them(monkeypatch, tmp_path, site,
+                                                                               saved, groups):
+    _build(monkeypatch, tmp_path, site, groups, fold=False, saved=saved)
 
 
 def test_a_folded_score_shares_no_staves_the_site_names_none_of(monkeypatch, tmp_path):
@@ -346,7 +352,17 @@ def test_a_second_run_after_the_switch_wrote_the_staves_finds_its_own_work(tmp_p
 
 def test_another_pairing_before_the_switch_is_another_version(tmp_path):
     assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY, [["B", "C"]])
-    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY)    # unsaved: the page decides
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY, [["B", "A"]])   # the other part on top
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY)
+
+
+def test_a_reversed_pair_keeps_its_key_after_the_switch(tmp_path):
+    written = [{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}]
+    assert _key(tmp_path, LEGACY, [["B", "A"]]) == _key(tmp_path, written)
+
+
+def test_a_song_with_no_saved_pairing_keeps_the_key_of_sharing_none(tmp_path):
+    assert _key(tmp_path, LEGACY) == _key(tmp_path, [{"name": n, "staff": i} for i, n in enumerate("ABC")])
 
 
 def test_a_version_sharing_no_staff_keeps_the_key_it_had(tmp_path):
@@ -355,7 +371,7 @@ def test_a_version_sharing_no_staff_keeps_the_key_it_had(tmp_path):
     assert _key(tmp_path, LEGACY, fold=True) == _key(tmp_path, LEGACY, [["A", "B"]], fold=True)   # folded: unread
 
 
-def _build(monkeypatch, tmp_path, site, groups, fold):
+def _build(monkeypatch, tmp_path, site, groups, fold, saved=None):
     given = {}
 
     def bundle_from(cleaned, data, slug, title, out, folded, names, staff_groups):
@@ -366,7 +382,8 @@ def _build(monkeypatch, tmp_path, site, groups, fold):
     monkeypatch.setattr(sing_song, "bundle_from", bundle_from)
     monkeypatch.setattr(publish, "score_parts", lambda cleaned: [p["name"] for p in site])
     a = type("A", (), {"slug": "laulu", "fold_divisi": fold})()
-    add_verses.build(a, "c.mscx", {}, "Laulu", str(tmp_path), site)
+    data = {"publish": {"staff_groups": saved}} if saved else {}
+    add_verses.build(a, "c.mscx", data, "Laulu", str(tmp_path), site)
     assert given == {"names": [p["name"] for p in site], "staff_groups": groups}
 
 
@@ -398,6 +415,13 @@ def test_a_live_row_naming_no_staff_takes_the_new_staves_only_where_the_score_dr
                                  {"name": "B", "sung": True, "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
     else:
         assert live["parts"] == row["parts"]
+
+
+def test_a_reversed_pair_is_borrowed_upper_voice_first():
+    layout = [{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}]
+    row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}, {"name": "C"}]}
+    assert add_verses.on_site(_Client(_drawn("B/A", "C")), row, layout)["parts"] == layout
+    assert add_verses.on_site(_Client(_drawn("A/B", "C")), row, layout)["parts"] == row["parts"]
 
 
 def test_back_compares_an_earlier_score_with_other_shared_staves_by_its_own_row():
