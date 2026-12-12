@@ -8,6 +8,7 @@ import unicodedata
 import pytest
 
 from src.score_export.tests.test_verses import TWICE, clock, music
+from src.score_export import compare
 from src.sing_song import add_verses, main as sing_song, reline
 from src.song_app import publish, state, switch
 from src.song_app.tests.test_publish import CONFIG
@@ -752,3 +753,113 @@ def test_form_needs_new_bars_and_its_shape(world):
 def test_the_scores_own_order_is_named_as_find_names_a_sung_one():
     assert reline.straight(clock(0, 1, 2)["points"]) == "1-3"
     assert reline.straight(TWICE["points"]) == "1-5"    # with its own repeats: bars in play order
+
+
+# ---------------------------------------------------------------------------
+# A song on one shared staff whose site row names no staff (#543)
+# ---------------------------------------------------------------------------
+DUO = [{"name": n, "file": f"parts/{i}-{n}.mp3", "sung": True, "voice": "REMY"} for i, n in ((1, "A"), (2, "B"))]
+# B sings the upper voice: the pair is saved lower part last, as ["B", "A"]
+LAYOUT = {"A": {"staff": 0, "voices": [2]}, "B": {"staff": 0, "voices": [1]}}
+
+
+def shared(upper="CDE", lower="ABA", words=1):
+    """One staff labelled "B/A": B's notes in voice 1, A's in voice 2, an octave apart."""
+    def note(step, octave, voice):
+        return (f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>4</duration>"
+                f"<voice>{voice}</voice>" + "".join(f'<lyric number="{n + 1}"><text>la</text></lyric>'
+                                                     for n in range(words)) + "</note>")
+    bars = "".join(f'<measure number="{i + 1}"><attributes><divisions>1</divisions></attributes>'
+                   + note(u, 4, 1) + "<backup><duration>4</duration></backup>" + note(d, 3, 2) + "</measure>"
+                   for i, (u, d) in enumerate(zip(upper, lower)))
+    return (f"<score-partwise><part-list><score-part id='P1'><part-name>B/A</part-name></score-part></part-list>"
+            f"<part id='P1'>{bars}</part></score-partwise>").encode()
+
+
+def duo_score(lines):
+    bar = "<Measure><voice><Chord>" + "".join(
+        f"<Lyrics><no>{n}</no><text>la</text></Lyrics>" for n in range(lines)) + "</Chord></voice></Measure>"
+    one = "<Measure><voice><Chord><Lyrics><text>la</text></Lyrics></Chord></voice></Measure>"
+    staves = "".join(f"<Staff id='{i}'>{bar}{bar}{one}</Staff>" for i in (1, 2))
+    return (f"<museScore><Score><Part><Staff id='1'/><trackName>A</trackName></Part>"
+            f"<Part><Staff id='2'/><trackName>B</trackName></Part>{staves}</Score></museScore>")
+
+
+class Duo(World):
+    def __init__(self, tmp_path, monkeypatch):
+        super().__init__(tmp_path, monkeypatch)
+        self.new = {"xml": shared(words=2), "timing": TWICE}
+        self.cleaned.write_text(duo_score(2))
+        path = tmp_path / "songs" / "laulu" / ".song.json"
+        data = json.loads(path.read_text())
+        data["publish"]["staff_groups"] = [["B", "A"]]
+        path.write_text(json.dumps(data))
+        self.groups = []
+
+    def live(self, choir, prefix, xml=None, timing=ONCE):
+        super().live(choir, prefix, xml or shared(), timing)
+        self.site.db.execute("UPDATE songs SET parts = ? WHERE choir = ?", [json.dumps(DUO), choir])
+        self.site.db.commit()
+
+    def build(self, cleaned, data, slug, title, out, folded, names, staff_groups):
+        self.groups.append(staff_groups)
+        manifest, groups = super().build(cleaned, data, slug, title, out, folded, names, staff_groups)
+        for part in manifest["parts"]:     # as publish draws the pair it was given
+            part.update(LAYOUT[part["name"]])
+        return manifest, groups
+
+    def sing(self, a, run_record, manifest, cleaned, out, work, voices, lang, groups, pronounce):
+        self.sung += 1
+        os.makedirs(os.path.join(out, "parts"), exist_ok=True)
+        for i, part in enumerate(manifest["parts"], 1):
+            with open(os.path.join(out, "parts", f"{i}-{part['name']}.mp3"), "wb") as f:
+                f.write(b"new voice")
+        manifest["sung"] = True
+
+
+@pytest.fixture
+def duo(tmp_path, monkeypatch):
+    return Duo(tmp_path, monkeypatch)
+
+
+def test_a_shared_staff_from_the_songs_settings_is_sung_once_and_a_second_run_finds_its_work(duo, capsys):
+    duo.run()
+    live = duo.site.prefixes()["jm"]
+    parts = json.loads(duo.site.db.execute("SELECT parts FROM songs").fetchone()[0])
+    assert duo.groups == [[["B", "A"]]] and [{k: p.get(k) for k in ("staff", "voices")} for p in parts] == [
+        LAYOUT["A"], LAYOUT["B"]]      # the row now names the pair
+    duo.run()
+    assert duo.site.prefixes()["jm"] == live and duo.sung == 1 and "nothing to do" in capsys.readouterr().out
+    # --back still goes to the version the first run replaced
+    assert switch.made_by(world_client(duo), "jm", "laulu", live)["lists"]["jm"]["old"]["prefix"] == OLD
+
+
+def world_client(world):
+    return publish.Cloudflare(CONFIG, world.site)
+
+
+@pytest.mark.parametrize("upper, lower, asked", [
+    ("CDE", "ABA", None),                 # the same notes: nothing asked
+    ("CDE", "GBA", "A, bars 1: other notes"),     # only the lower voice changed: only A is asked about
+    ("CFE", "ABA", "B, bars 2: other notes"),
+])
+def test_notes_on_a_shared_staff_are_told_apart_by_voice(duo, capsys, upper, lower, asked):
+    duo.new["xml"] = shared(upper, lower, words=2)
+    duo.run("--dry-run")
+    said = capsys.readouterr().out
+    if asked is None:
+        assert "the notes:" not in said
+    else:
+        notes = said.split("the notes:")[1].split("\n")[0]
+        assert asked in notes and notes.count("other notes") == 1
+
+
+def test_back_compares_the_shared_staff_by_voice_too():
+    old_row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}]}
+    now = {"musicxml": shared("CDE", "GBA"), "timing": ONCE,
+           "parts": [{"name": n, **LAYOUT[n]} for n in ("A", "B")]}
+    client = _Client(shared())
+    client.files["p/timing.json"] = json.dumps(ONCE).encode()
+    was = add_verses.on_site(client, old_row, now["parts"])
+    _, other, _ = compare.differences(now, was)
+    assert len(other) == 1 and other[0].startswith("A, bars 1")
