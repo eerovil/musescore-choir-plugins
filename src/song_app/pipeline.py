@@ -930,11 +930,14 @@ def moved_breaks(breaks: List[int], moves) -> List[int]:
     out: List[int] = []
     for index in breaks:
         bar = index + 1
-        moved = after_moves(bar, moves)
+        # A break stands before the next bar, so bars put in after `bar` stay in its
+        # system, as the lyric map and the cleaned score keep them (#536).
+        following = after_moves(bar + 1, moves)
+        moved = following - 1 if following is not None else after_moves(bar, moves)
         while moved is None and bar > 1:
             bar -= 1
             moved = after_moves(bar, moves)
-        if moved is not None and moved - 1 not in out:
+        if moved is not None and moved >= 1 and moved - 1 not in out:
             out.append(moved - 1)
     return sorted(out)
 

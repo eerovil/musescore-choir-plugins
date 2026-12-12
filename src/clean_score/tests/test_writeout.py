@@ -276,6 +276,22 @@ def test_a_volta_ending_on_the_bar_the_copy_goes_after_still_ends_there():
     assert volta_spans(_staff(root, 1)) == [(3, 3)]
 
 
+def test_a_last_ending_running_to_the_end_of_the_score_refuses_a_copy_inside_it():
+    """A bracket closing the score points a bar's length into its last bar (as `_add_volta`
+    writes it), so one over bars 4-5 crosses the barline after bar 4 (review of #537)."""
+    bars = _bars()
+    bars[3] = ('<Spanner type="Volta"><Volta><beginText>2.</beginText><endings>2</endings>'
+               '</Volta><next><location><measures>1</measures><fractions>1/1</fractions>'
+               '</location></next></Spanner>') + bars[3]
+    bars[4] += ('<Spanner type="Volta"><prev><location><measures>-1</measures>'
+                '<fractions>-1/1</fractions></location></prev></Spanner>')
+    root = _score({1: bars, 2: _bars()})
+    assert volta_spans(_staff(root, 1)) == [(4, 5)]
+    fix = _fix(first=2, last=2, measure=4)
+    with pytest.raises(FixError, match="volta bracket from bar 4 on staff 1 runs on past bar 4"):
+        apply_fixes(root, [fix])
+
+
 def test_a_spanner_pointing_past_the_last_bar_refuses_naming_the_entry():
     bars = _bars()
     bars[2] = _chord("half", 64, _out("Slur", 9)) + _chord("half", 65)
@@ -296,6 +312,16 @@ def test_line_breaks_stay_with_the_original_bars():
     apply_fixes(root, [_fix()])
     assert len(list(_measure(root, 1, 3).iter("LayoutBreak"))) == 1
     assert [m for m in range(5, 8) if list(_measure(root, 1, m).iter("LayoutBreak"))] == []
+
+
+def test_a_break_on_the_bar_the_copy_goes_after_moves_to_the_copys_end():
+    """The copy joins that bar's system, as in the lyric map (review of #537)."""
+    root = _score()
+    brk = etree.SubElement(_measure(root, 1, 4), "LayoutBreak")
+    etree.SubElement(brk, "subtype").text = "line"
+    apply_fixes(root, [_fix()])
+    assert [m for m in range(1, 9) if _measure(root, 1, m).find("LayoutBreak") is not None] \
+        == [7]
 
 
 def test_a_tie_across_the_barline_it_goes_in_at_refuses():

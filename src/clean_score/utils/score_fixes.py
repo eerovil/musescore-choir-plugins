@@ -2184,6 +2184,13 @@ def _add_jump(root: etree._Element, measure_no: int, name, play_repeats: bool) -
     return f"jump {text!r}" + (", repeats played again" if play_repeats else "")
 
 
+def _ends_inside(spanner: etree._Element) -> bool:
+    """Whether a spanner's start points into the bar it ends in, not at its barline.
+
+    A bracket that closes the score ends a bar's length into its last bar."""
+    return (spanner.findtext("next/location/fractions") or "").strip() not in ("", "0")
+
+
 def volta_spans(staff: etree._Element) -> List[Tuple[int, int]]:
     """Each volta on a staff as ``(first bar, last bar)``, bars numbered from 1."""
     spans = []
@@ -2192,8 +2199,7 @@ def volta_spans(staff: etree._Element) -> List[Tuple[int, int]]:
             if spanner.get("type") != "Volta" or spanner.find("Volta") is None:
                 continue
             length = int(spanner.findtext("next/location/measures") or 0)
-            # A bracket that closes the score ends a bar's length into its last bar.
-            if (spanner.findtext("next/location/fractions") or "").strip() not in ("", "0"):
+            if _ends_inside(spanner):
                 length += 1
             spans.append((number, number + max(length, 1) - 1))
     return spans
@@ -2546,7 +2552,7 @@ def _spanners_across(staves, after: int, volta_across_ok: bool):
                     None)
                 if partner is not None:
                     claimed.add(id(partner))
-                if kind == "Volta" and end == m:
+                if kind == "Volta" and end == m and not _ends_inside(spanner):
                     if partner is not None:
                         carry.append((partner, n))
                     continue
@@ -2567,6 +2573,14 @@ def _lengthen(lengthen, count: int) -> None:
         step.text = str(span + count)
         if partner is not None:
             partner.find("prev/location/measures").text = str(-(span + count))
+
+
+def _hand_on_breaks(anchor: etree._Element, last: etree._Element) -> None:
+    """Move a line or page break at the end of bar ``anchor`` to ``last``, the last bar
+    put in after it: bars put in join the system of the bar before them, as in the lyric
+    map (`_renumber_meta`) and the previews' moved breaks (`pipeline.moved_breaks`)."""
+    for brk in anchor.findall("LayoutBreak"):
+        last.append(brk)
 
 
 def _insert_bar(root: etree._Element, after: int, expect) -> str:
@@ -2607,6 +2621,7 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         etree.SubElement(rest, "durationType").text = "measure"
         etree.SubElement(rest, "duration").text = meter
         staff.findall("Measure")[after - 1].addnext(bar)
+        _hand_on_breaks(staff.findall("Measure")[after - 1], bar)
         for marker, at in carry:
             if at == n:
                 voice.insert(0, marker)
@@ -2953,6 +2968,7 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
             if put_after is not None:
                 _put_leading(measures[after], copy.deepcopy(put_after))
         anchor = measures[after - 1]
+        _hand_on_breaks(anchor, copies[-1])
         for bar in copies:
             anchor.addnext(bar)
             anchor = bar

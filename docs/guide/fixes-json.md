@@ -144,7 +144,8 @@ it the copy has no words, for the lyric editor or import to fill. A volta in or 
 bars refuses (an ending is a pass of its own: write out the bars before it and leave the
 ending), and so do a volta and a tie across the barline the copy goes in at; a volta ending on
 bar `measure` still ends there, and a slur across it is lengthened by the copy. Line and page
-breaks stay with the original bars. It counts in file order
+breaks stay with the original bars, except one on bar `measure`: it moves to the copy's last
+bar, which joins that bar's system (as an `insbar` bar does), and the previews cut there too. It counts in file order
 like `insbar`, as that many bars put in after `measure` (`bar_moves`), and the copied bars
 join bar `measure`'s printed system in the lyric map. Take a repeat that the written-out pass
 replaces off with `unrepeat` (or a jump the original no longer plays), as the page says.
