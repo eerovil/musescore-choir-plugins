@@ -7,6 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Recordings**: `fine.py` trusts a heard note start more right after the choir breathes or pauses, so a bar line
+  lands where the choir comes back in rather than a little after it. (#538)
 - **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings
   its notes there. A bar the choir skipped, such as an unsung intro bar, is now left out of the song's bars and its sung order. (#535)
 - **Publish**: `add_verses.py <slug> --new-bars` publishes a song whose verse is written out as bars of its own:
