@@ -126,9 +126,10 @@ def freeze_words(pronounce, folder):
                 SONG_PRONOUNCE=os.path.join(folder, song_places.FILE)), copies
 
 
-def fingerprint(a, folder, data, version, words):
+def fingerprint(a, folder, data, version, words, parts):
     """Names everything a version is made from, so that a second run knows its own work.
-    `words` are the choirs' files of readings."""
+    `words` are the choirs' files of readings; `parts` the site's, whose staves the song's own
+    staff_groups stand in for when they name none (#543)."""
     digest = hashlib.sha256()
     for path in [os.path.join(folder, n) for n in ("cleaned.mscx", language_check.FILE, song_places.FILE)] + words:
         digest.update((state.file_fingerprint(path) or "none").encode())
@@ -136,7 +137,16 @@ def fingerprint(a, folder, data, version, words):
     digest.update(json.dumps([version, a.fold_divisi, a.lang_from, a.allow_silent, settings.get("gradual"),
                               [s.get(k) for s in (settings, record) for k in ("bpm", "tempo_changes")]],
                              sort_keys=True).encode())
+    if takes_song_staves(a, parts):
+        # named only when taken, so that the key of a version that did not take them stays as it was
+        digest.update(json.dumps(["staff_groups", settings.get("staff_groups")]).encode())
     return digest.hexdigest()
+
+
+def takes_song_staves(a, parts):
+    """Whether build() shares the staves as the song's settings do: the site's parts name no staff,
+    and the divisi lines are not folded (bundle_from reads no staff_groups for a folded score)."""
+    return not a.fold_divisi and not any("staff" in p for p in parts)
 
 
 def build(a, cleaned, data, title, out, parts):
@@ -154,7 +164,7 @@ def build(a, cleaned, data, title, out, parts):
                  + (": if it was sung with its divisi lines folded, add --fold-divisi" if count > len(parts) else ""))
     manifest, groups = sing_song.bundle_from(
         cleaned, data, a.slug, title, out, folded, names=[p["name"] for p in parts],
-        staff_groups=[names for names in staves.values() if len(names) > 1] if staves else None)
+        staff_groups=None if takes_song_staves(a, parts) else [names for names in staves.values() if len(names) > 1])
     with open(os.path.join(out, "score.musicxml"), "rb") as f:
         musicxml = f.read()
     with open(os.path.join(out, "timing.json"), encoding="utf-8") as f:
@@ -323,7 +333,7 @@ def made_from(a, run_record, client, out, folder):
     pronounce = sing_song.pronounce_env(a.slug, list(rows))
     cleaned, data = freeze(a.slug, folder)
     pronounce, words = freeze_words(pronounce, folder)
-    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words)
+    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words, parts)
     made = [switch.made_by(client, choir, a.slug, row["prefix"]) for choir, row in rows.items()]
     if all(op and op["input"] == key for op in made):
         log(f"nothing to do: {', '.join(rows)} already {'has' if len(rows) == 1 else 'have'} "

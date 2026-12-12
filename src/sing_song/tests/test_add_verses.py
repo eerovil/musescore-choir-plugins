@@ -318,6 +318,26 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
     ([{"name": "A", "staff": 0}, {"name": "B", "staff": 1}, {"name": "C", "staff": 2}], []),
 ])
 def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_does(monkeypatch, tmp_path, site, groups):
+    _build(monkeypatch, tmp_path, site, groups, fold=False)
+
+
+def test_a_folded_score_shares_no_staves_the_site_names_none_of(monkeypatch, tmp_path):
+    # bundle_from reads no staff_groups for a folded score: share none, as before #543
+    monkeypatch.setattr(sing_song, "folded_path", lambda out, slug: "folded.mscx")
+    _build(monkeypatch, tmp_path, [{"name": "A"}, {"name": "B"}], [], fold=True)
+
+
+def test_the_key_names_the_songs_staves_only_when_they_are_taken(tmp_path):
+    a = type("A", (), {"fold_divisi": False, "lang_from": None, "allow_silent": False})()
+    keys = {(groups, staff): add_verses.fingerprint(a, str(tmp_path), {"publish": {"staff_groups": groups}}, None, [],
+                                                    [{"name": "A", **({"staff": 0} if staff else {})}])
+            for groups in (None, (("A", "B"),)) for staff in (False, True)}
+    assert keys[None, False] != keys[(("A", "B"),), False]      # another pairing is another version
+    assert keys[None, True] == keys[(("A", "B"),), True] == add_verses.fingerprint(
+        a, str(tmp_path), {}, None, [], [{"name": "A", "staff": 0}])   # untaken: the key as it was
+
+
+def _build(monkeypatch, tmp_path, site, groups, fold):
     given = {}
 
     def bundle_from(cleaned, data, slug, title, out, folded, names, staff_groups):
@@ -326,10 +346,10 @@ def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_does(monkey
         (tmp_path / "timing.json").write_text("{}")
         return {"parts": []}, None
     monkeypatch.setattr(sing_song, "bundle_from", bundle_from)
-    monkeypatch.setattr(publish, "score_parts", lambda cleaned: ["A", "B", "C"])
-    a = type("A", (), {"slug": "laulu", "fold_divisi": False})()
+    monkeypatch.setattr(publish, "score_parts", lambda cleaned: [p["name"] for p in site])
+    a = type("A", (), {"slug": "laulu", "fold_divisi": fold})()
     add_verses.build(a, "c.mscx", {}, "Laulu", str(tmp_path), site)
-    assert given == {"names": ["A", "B", "C"], "staff_groups": groups}
+    assert given == {"names": [p["name"] for p in site], "staff_groups": groups}
 
 
 @pytest.mark.parametrize("staves, taken", [(2, True), (3, False)])
