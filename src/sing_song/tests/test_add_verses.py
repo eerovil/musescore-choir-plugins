@@ -800,6 +800,10 @@ class Duo(World):
         super().live(choir, prefix, xml or shared(), timing)
         self.site.db.execute("UPDATE songs SET parts = ? WHERE choir = ?", [json.dumps(DUO), choir])
         self.site.db.commit()
+        del self.site.objects[prefix + "parts/1-T1.mp3"]     # the earlier version's own two parts
+        for part in DUO:
+            self.site.objects[prefix + part["file"]] = b"old voice"
+        self.site.objects[prefix + "manifest.json"] = json.dumps({"version": "old", "parts": DUO}).encode()
 
     def build(self, cleaned, data, slug, title, out, folded, names, staff_groups):
         self.groups.append(staff_groups)
@@ -863,3 +867,27 @@ def test_back_compares_the_shared_staff_by_voice_too():
     was = add_verses.on_site(client, old_row, now["parts"])
     _, other, _ = compare.differences(now, was)
     assert len(other) == 1 and other[0].startswith("A, bars 1")
+
+
+@pytest.mark.parametrize("lower, asked", [("ABA", False), ("GBA", True)])
+def test_back_with_a_later_recording_compares_the_shared_staff_by_voice(duo, capsys, lower, asked):
+    """--back itself, not only on_site: the earlier row names no staff, so it takes the shared staff
+    from the version it replaces; the same notes ask nothing, one changed voice asks about the
+    recording made since (#543)."""
+    duo.new["xml"] = shared("CDE", lower, words=2)
+    if asked:
+        duo.stops()                                           # the changed voice is asked about first
+    duo.run("--asked")
+    duo.recording("syksy", ONCE, content="bb", song_prefix=duo.site.prefixes()["jm"])   # its rounds fit
+    capsys.readouterr()
+    if asked:
+        assert duo.stops("--back") == add_verses.EXIT_ASK
+        said = capsys.readouterr().out
+        assert "ASK: jm, syksy: the notes changed. Does it still sing with the earlier score?" in said
+        duo.run("--back", "--asked")
+    else:
+        duo.run("--back")
+        assert "the notes changed" not in capsys.readouterr().out
+    live = duo.site.prefixes()["jm"]
+    assert duo.site.objects[live + "parts/1-A.mp3"] == b"old voice"
+    assert set(duo.site.lined_up().values()) == {live}
