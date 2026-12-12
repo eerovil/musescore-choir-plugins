@@ -25,6 +25,7 @@ TEMPO = 6.0  # a change of tempo, times its size (the logarithm of the two tempo
 HOLD, HELD = 1.5, 1.0  # holding a chord over its time: once, and a second
 STOP, STOPPED = 0.6, 0.5  # silence after a chord: once, and a second
 INSIDE = 1.0  # a stop inside a bar costs this much more than one before a bar line
+CARRIED = 50.0  # holding, or changing tempo, on a chord whose notes sound on unchanged over the next bar line: in effect never
 LAST = 0.25  # the song's last chord may be held for this share of the cost
 SILENT = 3.0  # a frame of silence where a note should sound
 STRIKE = 0.15  # weight of the note starts the model hears
@@ -176,6 +177,10 @@ def once(heard, starts, quiet, score, *layouts, back=None):
     if back is not None: strike *= 1 + COMEBACK * back[None, :strike.shape[1]]  # a choir coming back in after a breath starts a bar or a phrase: a start heard there pulls 3 times as hard, and one missing pushes as hard away, as with REPEAT
     z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
+    # The same notes sounding on both sides of a bar line (tied or struck again) leave no mark in the sound where the line is:
+    # there the chord before the line keeps its printed length at the pace it came in with, and any wait goes after the later one
+    carry = np.zeros(K, bool); carry[:-1] = sung[:-1] & sung[1:] & (R[:-1] == R[1:]).all(1) & (np.diff(bar) > 0)
+    hold[carry] = held[carry] = CARRIED; tempo = np.where(carry, CARRIED, TEMPO)
     at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
     # After the last chord nothing needs explaining: from there on every frame is weighed against "the singing has stopped" or, if more,
     # against how well the song's other chords fit it as a rule (the median of those not on the last chord's notes), so a shout or applause that fits any chord a little does not hold the
@@ -183,7 +188,7 @@ def once(heard, starts, quiet, score, *layouts, back=None):
     hold[z + 1:] = stop[z + 1:] = 50; at[z + 2:] = np.minimum(n, at[z + 1] + np.round(np.cumsum(long[z + 1:]) * FPS).astype(np.int64))
     other = sung & (R != R[z]).any(1); other[z + 1:] = False  # the last chord's own fit is no baseline for it
     after = np.maximum(rest, np.median(fit[other], 0)) if other.any() else rest.copy(); after[:at[z]] = 0; fit[z + 1:] = after; fit -= after; rest -= after
-    t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, np.full(K, TEMPO))
+    t, p = path(fit / FPS, rest / FPS, strike, hold, held / FPS, stop, at, int(REACH * FPS), long * FPS, PACES, tempo)
     if t[0] < 0: raise NoRoom
     return t / FPS, p, sound
 
