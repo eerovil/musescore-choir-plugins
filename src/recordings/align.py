@@ -1067,9 +1067,11 @@ def main() -> None:
         sung_from = a.sung_from
     # An outro the score lacks (eeron-omat-taskit#344) would stretch the last bars over it.
     if a.sung_to is not None:
-        if not sung_from < a.sung_to <= duration:
+        # The detected end is a frame's end (sung_span), so a line-up's own record can lie up to one
+        # frame past its cut; given back (reline.py, #540) it is the cut's end.
+        if not sung_from < a.sung_to < duration + dt:
             ap.error(f"--sung-to must be after the singing starts ({sung_from:.1f} s) and inside the cut ({duration:.1f} s)")
-        sung_to = a.sung_to
+        sung_to = min(a.sung_to, duration)
     spans = verse_spans(quiet, dt, sung_from, sung_to, a.verses, say)
     say(f"singing {sung_from:.1f}-{sung_to:.1f} s; " + ", ".join(f"{s:.1f}-{e:.1f}" for s, e in spans))
     # A cut that starts or ends while the choir sings has lost its first or last notes

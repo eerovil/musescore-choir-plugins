@@ -327,6 +327,17 @@ class EndToEnd(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 run(parts, 1, extra=("--sung-to", wrong))
 
+    def test_sung_to_a_frame_past_the_cut(self):
+        """A line-up's own singing end, a frame's end, can lie just past its cut (#540): given back
+        it is the cut's end; a whole frame past is still refused."""
+        parts = [silence(1), sung(2.0), silence(1)]
+        duration = sum(len(p) for p in parts) / SR
+        t = {}
+        run(parts, 1, extra=("--sung-to", str(duration + 0.05)), keep=t)
+        self.assertEqual(t["check"]["sung"][1], round(duration, 2))
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(parts, 1, extra=("--sung-to", str(duration + 0.1)))
+
     def test_part_of_the_song_repeated(self):
         """Bars 3-4 sung again (#344): --form lines the score up in that order, each bar
         keeping its own number; a wrong order or one with --verses is refused."""
