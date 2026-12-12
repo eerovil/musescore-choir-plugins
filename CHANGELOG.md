@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Fixes**: a `writeout` entry in a song's `fixes.json` copies a span of bars in as a pass of its own, for a later
+  verse the page prints with its own rhythm or notes; later fixes give the copy the page's notes, and a re-clean
+  rebuilds it. (#536)
 - **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings
   its notes there. A bar the choir skipped, such as an unsung intro bar, is now left out of the song's bars and its sung order. (#535)
 - **Publish**: `add_verses.py <slug> --new-bars` publishes a song whose verse is written out as bars of its own:
