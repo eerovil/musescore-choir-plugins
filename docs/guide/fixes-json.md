@@ -134,7 +134,9 @@ the copy the page's notes. `from` is what bar `measure` reads now and `first_fro
 D.C./D.S. jumps, coda and segno markers and rehearsal marks stay with the original bars. A
 slur or tie with a half outside the copied bars loses that half in the copy. The copy starts
 in the clef, key, meter and tempo its first bar is in and the bar after it gets back the ones
-it was in, a signature going in where they differ and one already in force coming out. With
+it was in, a signature going in where they differ and one already in force coming out. A
+staff that writes none at the start is in C, 4/4 and its part's clef (else treble); a tempo
+nobody wrote is the song's setting, so a copy across a tempo change from it refuses. With
 `verse` (1-based) that line of words moves from the original bars to the copy, as its first
 line, and later lines in the copied bars move up one (a line number is the pass a bar is
 sung on, so bars outside the copy keep theirs); a `verse` with no words there refuses. Without

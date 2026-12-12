@@ -162,6 +162,40 @@ def test_the_copy_starts_and_ends_in_the_key_in_force():
     assert [list(_measure(root, 2, m).iter("KeySig")) for m in (5, 6, 7)] == [[], [], []]
 
 
+def test_a_copy_after_a_key_change_starts_in_the_unwritten_opening_key():
+    """A staff with no key signature is in C: the copy goes back to C, not on in bar 3's."""
+    bars = _bars()
+    bars[0] = bars[0].replace(KEY.format(-4), "")
+    bars[2] = KEY.format(-1) + bars[2]
+    root = _score({1: bars, 2: _bars()})
+    apply_fixes(root, [_fix()])
+    keys = [[k.findtext("accidental") for k in _measure(root, 1, m).iter("KeySig")]
+            for m in range(1, 9)]
+    assert keys == [[], [], ["-1"], [], ["0"], ["-1"], [], []]
+
+
+def test_a_copy_after_a_clef_change_starts_in_the_unwritten_opening_clef():
+    bars = _bars()
+    bars[2] = ("<Clef><concertClefType>F</concertClefType>"
+               "<transposingClefType>F</transposingClefType></Clef>") + bars[2]
+    root = _score({1: bars, 2: _bars()})
+    apply_fixes(root, [_fix()])
+    clefs = [[c.findtext("concertClefType") for c in _measure(root, 1, m).iter("Clef")]
+             for m in range(1, 9)]
+    assert clefs == [[], [], ["F"], [], ["G"], ["F"], [], []]
+
+
+def test_a_copy_across_a_tempo_change_from_an_unwritten_tempo_refuses():
+    """The song's own tempo is a setting the score cannot write back, so there is none."""
+    bars = _bars()
+    bars[2] = "<Tempo><tempo>1.5</tempo><text>Allegro</text></Tempo>" + bars[2]
+    root = _score({1: bars, 2: _bars()})
+    before = etree.tostring(root)
+    with pytest.raises(FixError, match="tempo change from the song's own tempo"):
+        apply_fixes(root, [_fix()])
+    assert etree.tostring(root) == before
+
+
 def test_a_copy_of_the_first_bar_drops_the_signatures_already_in_force():
     root = _score()
     fix = _fix(first=1, first_from=["half:R", "quarter:R", "quarter:60"])

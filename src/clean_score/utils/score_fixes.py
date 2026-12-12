@@ -2510,6 +2510,65 @@ def _from_per_staff(expect, staves) -> List[List[str]]:
     return per_staff
 
 
+def _spanners_across(staves, after: int, volta_across_ok: bool):
+    """The spanners reaching across the barline after bar ``after``, before bars go in there.
+
+    Returns ``(lengthen, carry)``: ``lengthen`` the ``(step, partner end marker or None,
+    span)`` of each slur or volta to lengthen by the bars put in, ``carry`` the ``(end
+    marker, staff index)`` of each volta that ends on that barline, whose end marker moves
+    into the first new bar so it keeps its length. A tie across it refuses (a tie cannot
+    jump a bar), and so does a volta when ``volta_across_ok`` is false.
+    """
+    m = after  # 0-based index of the first bar put in
+    lengthen = []
+    carry = []
+    for n, staff in enumerate(staves):
+        measures = staff.findall("Measure")
+        claimed = set()
+        for i, measure in enumerate(measures):
+            for spanner in measure.iter("Spanner"):
+                if spanner.find("next") is None:
+                    continue
+                kind = spanner.get("type")
+                step = spanner.find("next/location/measures")
+                span = int((step.text if step is not None else "0") or 0)
+                end = i + span
+                if not (i < m <= end):
+                    continue
+                if end >= len(measures):
+                    raise FixError(f"a {(kind or 'spanner').lower()} from bar {i + 1} on staff "
+                                   f"{staff.get('id')} points past the last bar")
+                partner = next(
+                    (sp for sp in measures[end].iter("Spanner")
+                     if sp.get("type") == kind and id(sp) not in claimed
+                     and sp.find("prev") is not None
+                     and (sp.findtext("prev/location/measures") or "0").strip() == str(-span)),
+                    None)
+                if partner is not None:
+                    claimed.add(id(partner))
+                if kind == "Volta" and end == m:
+                    if partner is not None:
+                        carry.append((partner, n))
+                    continue
+                if kind == "Tie":
+                    raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
+                                   f"{staff.get('id')} crosses the barline after bar {after}")
+                if kind == "Volta" and not volta_across_ok:
+                    raise FixError(f"a volta bracket from bar {i + 1} on staff "
+                                   f"{staff.get('id')} runs on past bar {after}, so the copy "
+                                   "would play inside the ending; write out after the ending")
+                lengthen.append((step, partner, span))
+    return lengthen, carry
+
+
+def _lengthen(lengthen, count: int) -> None:
+    """Lengthen each planned spanner by ``count`` bars, both halves."""
+    for step, partner, span in lengthen:
+        step.text = str(span + count)
+        if partner is not None:
+            partner.find("prev/location/measures").text = str(-(span + count))
+
+
 def _insert_bar(root: etree._Element, after: int, expect) -> str:
     """Put an empty bar after bar ``after`` on every staff; the bars after move down one.
 
@@ -2525,7 +2584,6 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         raise FixError("give the 'from' of the bar it goes after, so a re-read that "
                        "found the missing barline does not get a second bar")
     per_staff = _from_per_staff(expect, staves)
-    m = after  # 0-based index of the new bar
     for staff, want in zip(staves, per_staff):
         measures = staff.findall("Measure")
         if not 1 <= after <= len(measures):
@@ -2534,41 +2592,8 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         if found != want:
             raise FixError(f"staff {staff.get('id')} bar {after} reads {found} now, but the "
                            f"fix was recorded against {want}")
-    lengthen = []  # (step, partner end marker or None, span)
-    carry = []     # (volta end marker, the new bar's staff index)
-    for n, staff in enumerate(staves):
-        measures = staff.findall("Measure")
-        claimed = set()
-        for i, measure in enumerate(measures):
-            for spanner in measure.iter("Spanner"):
-                if spanner.find("next") is None:
-                    continue
-                kind = spanner.get("type")
-                step = spanner.find("next/location/measures")
-                span = int((step.text if step is not None else "0") or 0)
-                end = i + span
-                if not (i < m <= end):
-                    continue
-                partner = next(
-                    (sp for sp in measures[end].iter("Spanner")
-                     if sp.get("type") == kind and id(sp) not in claimed
-                     and sp.find("prev") is not None
-                     and (sp.findtext("prev/location/measures") or "0").strip() == str(-span)),
-                    None)
-                if partner is not None:
-                    claimed.add(id(partner))
-                if kind == "Volta" and end == m:
-                    if partner is not None:
-                        carry.append((partner, n))
-                    continue
-                if kind == "Tie":
-                    raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
-                                   f"{staff.get('id')} crosses this barline")
-                lengthen.append((step, partner, span))
-    for step, partner, span in lengthen:
-        step.text = str(span + 1)
-        if partner is not None:
-            partner.find("prev/location/measures").text = str(-(span + 1))
+    lengthen, carry = _spanners_across(staves, after, volta_across_ok=True)
+    _lengthen(lengthen, 1)
     for n, staff in enumerate(staves):
         # The signature as written (4/4, not 1/1), as MuseScore writes a bar rest.
         meter = "4/4"
@@ -2745,6 +2770,62 @@ def _in_force(measures: List[etree._Element], upto: int, tag: str):
     return last
 
 
+def _opening(root: etree._Element, staff: etree._Element, tag: str):
+    """What a staff is in before any ``tag`` is written: C major, 4/4, its part's clef.
+
+    MuseScore reads a staff with no key signature as C and one with no clef as its part's
+    clef (else treble). A tempo nobody wrote is the song's own setting, which the score
+    cannot say, so there is none to give back (None).
+    """
+    if tag == "KeySig":
+        el = etree.Element("KeySig")
+        etree.SubElement(el, "accidental").text = "0"
+        return el
+    if tag == "TimeSig":
+        el = etree.Element("TimeSig")
+        etree.SubElement(el, "sigN").text = "4"
+        etree.SubElement(el, "sigD").text = "4"
+        return el
+    if tag == "Clef":
+        from src.clean_score.utils.part_types import part_clef_elements
+        kind = next((c.text.strip() for c in part_clef_elements(root, staff)
+                     if c.text and c.text.strip()), "G")
+        el = etree.Element("Clef")
+        etree.SubElement(el, "concertClefType").text = kind
+        etree.SubElement(el, "transposingClefType").text = kind
+        return el
+    return None
+
+
+def _signature_plan(root: etree._Element, staff: etree._Element, first: int, last: int,
+                    after: int) -> List[Tuple[str, bool, object, object]]:
+    """For each signature kind: ``(tag, drop the copy's own, put at its start, put in the
+    bar after it)``. The copy starts in what its first bar is in, written or not, and the
+    bar after it gets back what bar ``after`` was in. Read before anything changes."""
+    measures = staff.findall("Measure")
+    plan = []
+    for tag in _IN_FORCE:
+        def in_force(upto):
+            found = _in_force(measures, upto, tag)
+            return found if found is not None else _opening(root, staff, tag)
+        at_after = in_force(after)
+        own = _leading(measures[first - 1], tag)
+        start = own[-1] if own else in_force(first - 1)
+        at_end = in_force(last)
+        if (start is None) != (at_after is None) or (at_end is None) != (at_after is None):
+            raise FixError(f"staff {staff.get('id')}: the copy would cross a tempo change "
+                           "from the song's own tempo, which the score does not write; "
+                           "write the opening tempo first")
+        drop = bool(own) and _same(tag, own[-1], at_after)
+        put_start = None if own or _same(tag, start, at_after) else start
+        put_after = None
+        if after < len(measures) and not _leading(measures[after], tag) \
+                and not _same(tag, at_end, at_after):
+            put_after = at_after
+        plan.append((tag, drop, put_start, put_after))
+    return plan
+
+
 def _same(tag: str, a, b) -> bool:
     if a is None or b is None:
         return a is None and b is None
@@ -2815,53 +2896,18 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
                 raise FixError(f"a volta bracket over bars {start}-{end} on staff "
                                f"{staff.get('id')} is in the bars to copy; write out the "
                                "bars before the ending")
+    line = None if verse is None else verse - 1
+    if line is not None and not any(
+            int((lyric.findtext("no") or "0").strip() or 0) == line
+            for staff in staves for bar in staff.findall("Measure")[first - 1:last]
+            for lyric in bar.iter("Lyrics")):
+        raise FixError(f"verse {verse} has no words in bars {first}-{last}")
     # Look first, change after, as `insbar` does.
-    m = after  # 0-based index of the first copied bar once it is in
-    lengthen = []  # (step, partner end marker or None, span)
-    carry = []     # (volta end marker, staff index)
-    for n, staff in enumerate(staves):
-        measures = staff.findall("Measure")
-        claimed = set()
-        for i, measure in enumerate(measures):
-            for spanner in measure.iter("Spanner"):
-                if spanner.find("next") is None:
-                    continue
-                kind = spanner.get("type")
-                step = spanner.find("next/location/measures")
-                span = int((step.text if step is not None else "0") or 0)
-                end = i + span
-                if not (i < m <= end):
-                    continue
-                if end >= len(measures):
-                    raise FixError(f"a {kind.lower()} from bar {i + 1} on staff "
-                                   f"{staff.get('id')} points past the last bar")
-                partner = next(
-                    (sp for sp in measures[end].iter("Spanner")
-                     if sp.get("type") == kind and id(sp) not in claimed
-                     and sp.find("prev") is not None
-                     and (sp.findtext("prev/location/measures") or "0").strip() == str(-span)),
-                    None)
-                if partner is not None:
-                    claimed.add(id(partner))
-                if kind == "Volta" and end == m:
-                    if partner is not None:
-                        carry.append((partner, n))
-                    continue
-                if kind == "Tie":
-                    raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
-                                   f"{staff.get('id')} crosses the barline the copy goes in at")
-                if kind == "Volta":
-                    raise FixError(f"a volta bracket from bar {i + 1} on staff "
-                                   f"{staff.get('id')} runs on past bar {after}, so the copy "
-                                   "would play inside the ending; write out after the ending")
-                lengthen.append((step, partner, span))
-    for step, partner, span in lengthen:
-        step.text = str(span + count)
-        if partner is not None:
-            partner.find("prev/location/measures").text = str(-(span + count))
+    signatures = [_signature_plan(root, staff, first, last, after) for staff in staves]
+    lengthen, carry = _spanners_across(staves, after, volta_across_ok=False)
+    _lengthen(lengthen, count)
     dropped = 0
     words = 0
-    line = None if verse is None else verse - 1
     for n, staff in enumerate(staves):
         measures = staff.findall("Measure")
         copies = [copy.deepcopy(measures[i]) for i in range(first - 1, last)]
@@ -2898,19 +2944,14 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
                         else:
                             el.text = str(no - 1)
         # The copy starts in what its first bar is in, and hands back what bar `after` was in.
-        for tag in _IN_FORCE:
-            at_after = _in_force(measures, after, tag)
-            own = _leading(copies[0], tag)
-            start = own[-1] if own else _in_force(measures, first - 1, tag)
-            if own and _same(tag, own[-1], at_after):
-                for el in own:
+        for tag, drop, put_start, put_after in signatures[n]:
+            if drop:
+                for el in _leading(copies[0], tag):
                     el.getparent().remove(el)
-            elif not own and start is not None and not _same(tag, start, at_after):
-                _put_leading(copies[0], copy.deepcopy(start))
-            at_end = _in_force(measures, last, tag)
-            if after < len(measures) and not _leading(measures[after], tag) \
-                    and at_after is not None and not _same(tag, at_end, at_after):
-                _put_leading(measures[after], copy.deepcopy(at_after))
+            if put_start is not None:
+                _put_leading(copies[0], copy.deepcopy(put_start))
+            if put_after is not None:
+                _put_leading(measures[after], copy.deepcopy(put_after))
         anchor = measures[after - 1]
         for bar in copies:
             anchor.addnext(bar)
@@ -2918,8 +2959,6 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
         for marker, at in carry:
             if at == n:
                 copies[0].find("voice").insert(0, marker)
-    if line is not None and not words:
-        raise FixError(f"verse {verse} has no words in bars {first}-{last}")
     for k in range(count):
         _renumber_meta(root, after + k, inserted=True)
     said = (f"bars {first}-{last} written out after bar {after} on all {len(staves)} staves "
