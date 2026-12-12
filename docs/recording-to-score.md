@@ -132,10 +132,13 @@ checked by ear, 30 now land within 0.3 seconds, from 26. Measured as the paragra
 laid back in turn, all bars within 0.3 and 0.5 seconds: Dagstuhl 97.4 % / 99.0 % before, 98.0 % / 99.0 % after; RUBATO
 88.9 % / 94.4 % before, 87.9 % / 93.5 % after.
 
-Where the same chord sounds on both sides of a bar line (tied or struck again), the sound has no mark of the line. There
-the chord before the line now keeps its printed length at the tempo it came in with, and any wait is the later bar's.
-Of the bar lines checked by ear, 30 of 33 still land within 0.3 seconds, and a line inside a long held chord that had
-moved 1.7 seconds is now within 0.3 seconds. Dagstuhl 98.0 % / 99.0 % before and after; RUBATO 87.9 % / 93.5 % before,
+Where the same chord sounds on both sides of a bar line, the sound has no mark of the line when it is tied, and only a
+note start when it is struck again. There the chord before the line now keeps its printed length at the tempo it came in
+with, and any wait is the later bar's. The 33 bar lines checked by ear stay at 30 within 0.3 seconds, none of them
+worse. Of 4 stretches of bars checked against the live site, 4 now agree within 0.3 seconds, from 3: in the one fixed, a
+line inside a long held chord had moved 1.7 seconds. Two of the three lines still off are of this kind and did not move.
+Charging no extra cost for a written rest inside a bar was also tried; it brought one more checked line in, but cost
+Dagstuhl 0.7 points, so it was left out. Dagstuhl 98.0 % / 99.0 % before and after; RUBATO 87.9 % / 93.5 % before,
 87.9 % / 93.6 % after.
 
 Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that

@@ -25,7 +25,8 @@ TEMPO = 6.0  # a change of tempo, times its size (the logarithm of the two tempo
 HOLD, HELD = 1.5, 1.0  # holding a chord over its time: once, and a second
 STOP, STOPPED = 0.6, 0.5  # silence after a chord: once, and a second
 INSIDE = 1.0  # a stop inside a bar costs this much more than one before a bar line
-CARRIED = 50.0  # holding, or changing tempo, on a chord whose notes sound on unchanged over the next bar line: in effect never
+CARRIED = 50.0  # on a chord whose notes sound on unchanged over the next bar line: holding it, a second (in effect never), and a change of
+# tempo into the next chord, times its size (a pace step of .09 costs 4.5, against 0.54 elsewhere)
 LAST = 0.25  # the song's last chord may be held for this share of the cost
 SILENT = 3.0  # a frame of silence where a note should sound
 STRIKE = 0.15  # weight of the note starts the model hears
@@ -177,7 +178,7 @@ def once(heard, starts, quiet, score, *layouts, back=None):
     if back is not None: strike *= 1 + COMEBACK * back[None, :strike.shape[1]]  # a choir coming back in after a breath starts a bar or a phrase: a start heard there pulls 3 times as hard, and one missing pushes as hard away, as with REPEAT
     z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
-    # The same notes sounding on both sides of a bar line (tied or struck again) leave no mark in the sound where the line is:
+    # The same notes sounding on both sides of a bar line leave no mark in the sound where the line is when tied, and only a note start when struck again:
     # there the chord before the line keeps its printed length at the pace it came in with, and any wait goes after the later one
     carry = np.zeros(K, bool); carry[:-1] = sung[:-1] & sung[1:] & (R[:-1] == R[1:]).all(1) & (np.diff(bar) > 0)
     hold[carry] = held[carry] = CARRIED; tempo = np.where(carry, CARRIED, TEMPO)
