@@ -280,6 +280,14 @@ one of them wrong. Bar 1's opening signature may be replaced, never removed.
     {"kind": "timesig", "measure": 22, "from": "3/4", "to": null,
      "why": "the page prints no meter change; 6/8 throughout"}
 
+An optional `len` keeps the bars the signature governs at that length under the new
+signature, as a `len` override, for a bar the page prints shorter or longer than its
+meter (#539: a last bar that completes the pickup). Every governed bar must already be
+that long; with `len` the notes never move either.
+
+    {"kind": "timesig", "measure": 15, "from": "20/16", "to": "3/2", "len": "5/4",
+     "why": "the page prints 3/2; the last bar is five quarters, completing the pickup"}
+
 Most edits are none of those kinds, and the shapes that are missing are not
 exotic — turning a bar-length rest into a whole-bar rest came up on one song in one
 sitting. So a fix can also just be a **sentence**:
@@ -2698,7 +2706,7 @@ def _parse_meter(text, what: str) -> Tuple[int, int]:
     return n, d
 
 
-def _set_timesig(root: etree._Element, measure_no: int, expect, to) -> str:
+def _set_timesig(root: etree._Element, measure_no: int, expect, to, keep=None) -> str:
     """Take the time signature off bar ``measure_no`` of every staff, or replace it.
 
     Between meters of one length it only relabels. A change of length is allowed
@@ -2707,6 +2715,12 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to) -> str:
     overrides that said the bars disagreed with the old meter come off (#480: a
     1/1 homr put over a 3/4 bar). At bar 1 the signature may be replaced, never
     removed -- the score has to open with one.
+
+    ``keep`` (the entry's ``len``) is the length the governed bars keep under the
+    new signature, for a bar the page prints shorter or longer than its meter
+    (#539: Kymmenen virran maa's last bar is a 3/2 bar five quarters long, which
+    completes the pickup; homr wrote it as 20/16). Every governed bar must be that
+    long now; each then gets it as a ``len`` override, so again no note moves.
     """
     staves = [s for s in root.findall(".//Score/Staff") if s.find("Measure") is not None]
     if not staves:
@@ -2739,7 +2753,25 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to) -> str:
         new = _parse_meter(to, "to")
         length = Fraction(*new)
     overridden = []
-    if length != Fraction(was_n, was_d):
+    kept = []
+    if keep is not None:
+        if new is None:
+            raise FixError("'len' keeps bars' length under a new signature; give 'to' too")
+        keep_n, keep_d = _parse_meter(keep, "len")
+        keep_len = Fraction(keep_n, keep_d)
+        governed = _governed_bars(staves, measure_no)
+        wrong = [(staff.get("id"), i + 1, _bar_length(staff, i))
+                 for staff, bars in governed for i in bars
+                 if _bar_length(staff, i) != keep_len]
+        if wrong:
+            sid, bar_no, has = wrong[0]
+            raise FixError(f"bar {bar_no} on staff {sid} is {has} long, not {keep}; 'len' "
+                           f"only keeps the length every bar the signature governs has now")
+        if keep_len == length:
+            overridden = [staff.findall("Measure")[i] for staff, bars in governed for i in bars]
+        else:
+            kept = [staff.findall("Measure")[i] for staff, bars in governed for i in bars]
+    elif length != Fraction(was_n, was_d):
         governed = _governed_bars(staves, measure_no)
         wrong = [(staff.get("id"), i + 1, _bar_length(staff, i))
                  for staff, bars in governed for i in bars
@@ -2755,6 +2787,15 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to) -> str:
                       for i in bars]
     for bar in overridden:
         bar.attrib.pop("len", None)
+    for bar in kept:
+        bar.set("len", f"{keep_n}/{keep_d}")
+        # A whole-bar rest is as long as its bar.
+        for rest in bar.iter("Rest"):
+            if (rest.findtext("durationType") or "").strip() == "measure":
+                duration = rest.find("duration")
+                if duration is None:
+                    duration = etree.SubElement(rest, "duration")
+                duration.text = f"{keep_n}/{keep_d}"
     for ts in signs:
         if new is None:
             ts.getparent().remove(ts)
@@ -2769,6 +2810,8 @@ def _set_timesig(root: etree._Element, measure_no: int, expect, to) -> str:
             f"{was_n}/{was_d} became {new[0]}/{new[1]} on all {len(signs)} staves")
     if overridden:
         said += f"; {len(overridden)} bar length override(s) it made unnecessary taken off"
+    if kept:
+        said += f"; {len(kept)} bar(s) keep their length, {keep_n}/{keep_d}"
     return said
 
 
@@ -2911,7 +2954,8 @@ def apply_fixes(root: etree._Element, fixes: List[Dict]) -> List[str]:
         if kind == "timesig":
             measure = int(fix["measure"])
             try:
-                what = _set_timesig(root, measure, fix.get("from"), fix.get("to"))
+                what = _set_timesig(root, measure, fix.get("from"), fix.get("to"),
+                                    fix.get("len"))
             except FixError as exc:
                 raise FixError(f"m{measure} (timesig): {exc}") from None
             done.append(f"m{measure}: {what} — {fix.get('why', 'no reason recorded')}")

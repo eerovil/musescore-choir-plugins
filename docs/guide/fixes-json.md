@@ -163,6 +163,11 @@ removal where the meter in force is that length). A change of length is allowed 
 every bar the signature governs, up to the next one, already has the new length on every
 staff (a `len` override), and those overrides then come off (#480: homr put a 1/1 over a
 bar three quarters long); otherwise it refuses naming the first bar that does not fit.
+An optional `len` (#539) keeps the bars it governs at that length under the new signature, as a
+`len` override, for a bar printed shorter or longer than its meter: Kymmenen virran maa prints 3/2
+over a last bar five quarters long that completes the pickup, and homr wrote it 20/16, which
+publishes another meter and holds the fermata a sixteenth instead of a half
+(`"from": "20/16", "to": "3/2", "len": "5/4"`). Every governed bar must already be that long.
 Bar 1's signature may be replaced, never removed. It counts bars in file order like
 `delbar`.
 

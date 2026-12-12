@@ -7,6 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Fixes**: a `timesig` fix may give `len`, so a last bar printed shorter or longer than its meter keeps its length
+  under the printed signature (a 3/2 bar five quarters long that completes the pickup). (#539)
 - **Recordings**: `fine.py` trusts a heard note start more right after the choir breathes or pauses, so a bar line
   lands where the choir comes back in rather than a little after it. (#538)
 - **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings

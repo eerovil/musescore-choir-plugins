@@ -153,3 +153,46 @@ def test_a_recorded_entry_replays_on_a_rebuild(tmp_path):
     (tmp_path / "fixes.json").write_text(json.dumps([REMOVE]))
     assert apply_recorded_fixes(str(cleaned), str(tmp_path)) == 1
     assert _signs(etree.parse(str(cleaned)).getroot(), 3) == [[], []]
+
+
+def test_len_keeps_a_short_last_bar_under_the_printed_signature():
+    """#539: Kymmenen virran maa prints 3/2 over a last bar five quarters long (it completes
+    the pickup); homr wrote 20/16. The fix writes 3/2 and keeps the bar 5/4 long."""
+    root = _score({1: _sig(5, 8), 2: _sig(5, 8)})          # bars 3-4 are 5/8 long now
+    before = [bar_tokens(root, s, 3) for s in (1, 2)]
+    done = apply_fixes(root, [{**REMOVE, "from": "5/8", "to": "3/4", "len": "5/8"}])
+    assert _signs(root, 3) == [["3/4"], ["3/4"]]
+    assert [m.get("len") for s in root.findall("Score/Staff")
+            for m in s.findall("Measure")] == [None, None, "5/8", "5/8"] * 2
+    assert [bar_tokens(root, s, 3) for s in (1, 2)] == before
+    assert "keep their length, 5/8" in done[0]
+
+
+def test_len_fits_a_whole_bar_rest_to_the_kept_length():
+    root = _score({1: _sig(5, 8), 2: _sig(5, 8)})
+    voice = root.findall("Score/Staff")[1].findall("Measure")[3].find("voice")
+    voice.clear()
+    voice.append(etree.fromstring(
+        "<Rest><durationType>measure</durationType><duration>5/8</duration></Rest>"))
+    apply_fixes(root, [{**REMOVE, "from": "5/8", "to": "3/4", "len": "5/8"}])
+    assert voice.findtext("Rest/duration") == "5/8"
+
+
+def test_len_refuses_when_a_governed_bar_is_another_length():
+    root = _score({1: _sig(5, 8), 2: _sig(5, 8)})
+    with pytest.raises(FixError, match="bar 3 on staff 1 is 5/8 long, not 3/4"):
+        apply_fixes(root, [{**REMOVE, "from": "5/8", "to": "6/8", "len": "3/4"}])
+    assert _signs(root, 3) == [["5/8"], ["5/8"]]
+    assert all(m.get("len") is None for m in root.iter("Measure"))
+
+
+def test_len_equal_to_the_new_meter_takes_the_overrides_off():
+    root = _score({1: _sig(1, 1), 2: _sig(1, 1)})
+    _overridden(root, (3, 4))
+    apply_fixes(root, [{**REMOVE, "from": "1/1", "to": "3/4", "len": "3/4"}])
+    assert all(m.get("len") is None for m in root.iter("Measure"))
+
+
+def test_len_needs_a_new_signature():
+    with pytest.raises(FixError, match="give 'to'"):
+        apply_fixes(_score(), [{**REMOVE, "len": "3/4"}])
