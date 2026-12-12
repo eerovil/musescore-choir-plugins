@@ -7,6 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Fixes**: a `timesig` fix may give `len`, so a last bar printed shorter or longer than its meter keeps its length
+  under the printed signature (a 3/2 bar five quarters long that completes the pickup). (#539)
 - **Recordings**: `fine.py` no longer slides a bar line inside a chord that carries over it (a tied or repeated chord):
   the chord before the line keeps its printed length and tempo, and any wait goes after the line. (#545)
 - **Recordings**: `align.py --sung-to` takes a singing end up to one 0.1 s frame past the cut as the cut's end, so
