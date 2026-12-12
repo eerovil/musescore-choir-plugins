@@ -234,3 +234,28 @@ def test_where_the_choir_comes_back_a_note_start_pulls_and_a_missing_one_pushes_
     weighed = run(some); on = some(plain.shape[1]) > 0
     assert (plain[:, on] > 0).any() and (plain[:, on] < 0).any()  # both signs are there to be weighed
     assert weighed[:, on] == pytest.approx(plain[:, on] * (1 + fine.COMEBACK)) and weighed[:, ~on] == pytest.approx(plain[:, ~on])
+
+
+def carried_song(tmp_path):
+    """Four bars of 2 s: one note, then a note tied over the next bar line, then a new note."""
+    pm = pretty_midi.PrettyMIDI(); part = pretty_midi.Instrument(52); pm.instruments.append(part)
+    part.notes += [pretty_midi.Note(90, 48, 0, 2), pretty_midi.Note(90, 52, 2, 6), pretty_midi.Note(90, 55, 6, 8)]; pm.write(str(tmp_path / "score.mid"))
+    (tmp_path / "timing.json").write_text(json.dumps(dict(duration=8.0, points=[[2.0 * i, i, 0.0] for i in range(4)])))
+    return str(tmp_path)
+
+
+def test_a_chord_carried_over_a_bar_line_keeps_its_length_and_tempo_before_the_line(tmp_path, choir, monkeypatch):
+    seen, path = [], fine.path
+    def spy(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo):
+        seen.append((hold.copy(), tempo.copy())); return path(fit, rest, strike, hold, held, stop, at, w, long, paces, tempo)
+    monkeypatch.setattr(fine, "path", spy)
+    fine.fine(carried_song(tmp_path), row([10.0, 12.0, 14.0, 16.0], 18.0, form="1-4"), choir([(48, 10, 12), (52, 12, 16), (55, 16, 18)]), "W")
+    hold, tempo = seen[0]
+    assert hold[1] == tempo[1] == fine.CARRIED  # the tied note's chord before the line
+    assert tempo[[0, 2, 3]] == pytest.approx(fine.TEMPO) and (hold[[0, 2]] < fine.CARRIED).all()
+
+
+def test_a_wait_on_a_chord_carried_over_a_bar_line_goes_after_the_line(tmp_path, choir):
+    """The tied note is held 2 s longer than printed: the line inside it stays at the tempo the song came in with, and the wait is the later bar's."""
+    bars, end = fine.fine(carried_song(tmp_path), row([10.0, 12.0, 14.0, 17.0], 20.0, form="1-4"), choir([(48, 10, 12), (52, 12, 18), (55, 18, 20)]), "W")
+    assert [b[0] for b in bars] + [end] == pytest.approx([10, 12, 14, 18, 20], abs=.15)

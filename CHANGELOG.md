@@ -7,6 +7,8 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Recordings**: `fine.py` no longer slides a bar line inside a chord that carries over it (a tied or repeated chord):
+  the chord before the line keeps its printed length and tempo, and any wait goes after the line. (#545)
 - **Recordings**: `align.py --sung-to` takes a singing end up to one 0.1 s frame past the cut as the cut's end, so
   `add_verses.py --new-bars` lines up a recording whose old line-up recorded such an end (#540).
 - **Fixes**: a `writeout` entry in a song's `fixes.json` copies a span of bars in as a pass of its own, for a later
