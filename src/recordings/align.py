@@ -1067,9 +1067,10 @@ def main() -> None:
         sung_from = a.sung_from
     # An outro the score lacks (eeron-omat-taskit#344) would stretch the last bars over it.
     if a.sung_to is not None:
-        # The detected end is a frame's end (sung_span), so a line-up's own record can lie up to one
-        # frame past its cut; given back (reline.py, #540) it is the cut's end.
-        if not sung_from < a.sung_to < duration + dt:
+        # The detected end is a frame's end (sung_span), and the frames are centred, so a line-up's
+        # own record can lie one frame past its cut (151.6 s in a 151.5 s cut); given back
+        # (reline.py, #540) it is the cut's end. The record keeps two decimals.
+        if not (sung_from < a.sung_to and round(a.sung_to, 2) <= round(max(duration, len(quiet) * dt), 2)):
             ap.error(f"--sung-to must be after the singing starts ({sung_from:.1f} s) and inside the cut ({duration:.1f} s)")
         sung_to = min(a.sung_to, duration)
     spans = verse_spans(quiet, dt, sung_from, sung_to, a.verses, say)

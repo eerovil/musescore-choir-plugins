@@ -7,7 +7,7 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
-- **Recordings**: `align.py --sung-to` takes a singing end just past the cut (under one 0.1 s frame) as the cut's end, so
+- **Recordings**: `align.py --sung-to` takes a singing end up to one 0.1 s frame past the cut as the cut's end, so
   `add_verses.py --new-bars` lines up a recording whose old line-up recorded such an end (#540).
 - **Recordings**: `fine.py` trusts a heard note start more right after the choir breathes or pauses, so a bar line
   lands where the choir comes back in rather than a little after it. (#538)
