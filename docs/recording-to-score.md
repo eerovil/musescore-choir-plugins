@@ -126,6 +126,12 @@ they start again. The table above is from before them. Measured again with `--ba
 offset (so the figures differ a little from the table's), within 0.3 and 0.5 seconds: Dagstuhl 98.1 % / 99.8 % before and
 after; RUBATO 90.3 % / 95.2 % before, 89.1 % / 94.6 % after, the loss mostly in takes with orchestra.
 
+A later change trusts a heard note start three times as much right after a breath or a pause (the sound fell 15 dB and
+has risen 6 dB since, within 0.3 s), where a choir comes back in. Of 33 bar lines in this choir's concerts that were
+checked by ear, 30 now land within 0.3 seconds, from 26. Measured as the paragraph above but with each bar taken out and
+laid back in turn, all bars within 0.3 and 0.5 seconds: Dagstuhl 97.4 % / 99.0 % before, 98.0 % / 99.0 % after; RUBATO
+88.9 % / 94.4 % before, 87.9 % / 93.5 % after.
+
 Whole concerts of the choir it was trained on (28 concerts; each tested with a version that had heard neither that
 concert nor its songs): 91 % of 361 songs had their start, end and bars right. When the search was also told how
 the choir had sung the songs in other concerts, it was 96 % with `choir.pth`, 82 % with the rules and 64 %

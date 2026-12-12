@@ -173,7 +173,7 @@ def once(heard, starts, quiet, score, *layouts, back=None):
     o = np.pad(starts, ((1, 1), (0, 0))); o = odds(np.max([o[:-2], o[1:-1], o[2:]], 0)); o -= o.mean(0)
     strike = STRIKE * (struck @ o.T) / np.maximum(struck.sum(1), 1)[:, None]
     strike *= (1 + REPEAT * repeated(R, struck, long))[:, None]
-    if back is not None: strike *= 1 + COMEBACK * back[None, :strike.shape[1]]  # a choir coming back in after a breath starts a bar or a phrase
+    if back is not None: strike *= 1 + COMEBACK * back[None, :strike.shape[1]]  # a choir coming back in after a breath starts a bar or a phrase: a start heard there pulls 3 times as hard, and one missing pushes as hard away, as with REPEAT
     z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
     at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
