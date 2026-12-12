@@ -327,6 +327,30 @@ class EndToEnd(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 run(parts, 1, extra=("--sung-to", wrong))
 
+    def test_sung_to_a_frame_past_the_cut(self):
+        """A line-up's own singing end, a frame's end, can lie one frame past its cut (#540: 151.6 s
+        in a 151.5 s cut): given back it is the cut's end; further past is still refused."""
+        parts = [silence(1), sung(2.0), silence(1)]
+        duration = sum(len(p) for p in parts) / SR
+        t = {}
+        run(parts, 1, extra=("--sung-to", f"{duration + 0.1:.1f}"), keep=t)
+        self.assertEqual(t["check"]["sung"][1], round(duration, 2))
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(parts, 1, extra=("--sung-to", f"{duration + 0.2:.1f}"))
+        # nor does an end it finds itself go past the cut, with singing up to the last sample
+        t = {}
+        run([silence(1), sung(2.0)], 1, keep=t)
+        self.assertLessEqual(t["check"]["sung"][1], t["duration"])
+        # nor rounded back past a cut of fractional length (8.936 s: two decimals would give 8.94),
+        # found or given, and the record given back is taken again
+        parts = [silence(1), sung(2.0)[:-int(0.064 * SR)]]
+        for extra in ((), ("--sung-to", "9.0")):
+            t = {}
+            run(parts, 1, extra=extra, keep=t)
+            self.assertEqual(t["duration"], 8.936)
+            self.assertLessEqual(t["check"]["sung"][1], t["duration"])
+            run(parts, 1, extra=("--sung-to", str(t["check"]["sung"][1])))
+
     def test_part_of_the_song_repeated(self):
         """Bars 3-4 sung again (#344): --form lines the score up in that order, each bar
         keeping its own number; a wrong order or one with --verses is refused."""
