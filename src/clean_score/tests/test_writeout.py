@@ -16,7 +16,8 @@ import pytest
 from lxml import etree
 
 from src.clean_score.utils.score_fixes import (FixError, _measure, after_moves, apply_fixes,
-                                               bar_moves, bar_tokens, before_moves)
+                                               bar_moves, bar_tokens, before_moves,
+                                               volta_spans)
 
 
 def _chord(dur, pitch, inside="", words=""):
@@ -212,6 +213,55 @@ def test_a_volta_in_the_bars_refuses(root):
     root = _score({1: bars, 2: _bars()})
     with pytest.raises(FixError, match="volta bracket over bars 4-4"):
         apply_fixes(root, [_fix()])
+
+
+VOLTA = ('<Spanner type="Volta"><Volta><beginText>1</beginText><endings>1</endings>'
+         '</Volta><next><location><measures>{}</measures></location></next></Spanner>')
+
+
+def _bar_two_after_three(volta_bars):
+    """A volta from bar 3 over `volta_bars` bars, and bar 2 written out after bar 3."""
+    bars = _bars()
+    bars[2] = VOLTA.format(volta_bars) + bars[2]
+    bars[2 + volta_bars] = _in("Volta", volta_bars) + bars[2 + volta_bars]
+    root = _score({1: bars, 2: _bars()})
+    fix = _fix(first=2, last=2, measure=3, **{"from": ["half:64", "half:65"]})
+    return root, fix
+
+
+def test_a_volta_across_the_barline_it_goes_in_at_refuses():
+    # The copy would play inside the ending (helper checks on #537).
+    root, fix = _bar_two_after_three(2)
+    with pytest.raises(FixError, match="volta bracket from bar 3 on staff 1 runs on past bar 3"):
+        apply_fixes(root, [fix])
+
+
+def test_a_volta_ending_on_the_bar_the_copy_goes_after_still_ends_there():
+    root, fix = _bar_two_after_three(1)
+    apply_fixes(root, [fix])
+    assert volta_spans(_staff(root, 1)) == [(3, 3)]
+
+
+def test_a_spanner_pointing_past_the_last_bar_refuses_naming_the_entry():
+    bars = _bars()
+    bars[2] = _chord("half", 64, _out("Slur", 9)) + _chord("half", 65)
+    root = _score({1: bars, 2: _bars()})
+    with pytest.raises(FixError, match=r"m4 \(writeout\): a slur from bar 3 .* past the last bar"):
+        apply_fixes(root, [_fix()])
+
+
+def test_a_verse_with_no_words_in_the_bars_refuses(root):
+    with pytest.raises(FixError, match="verse 3 has no words in bars 2-4"):
+        apply_fixes(root, [_fix(verse=3)])
+
+
+def test_line_breaks_stay_with_the_original_bars():
+    bars = _bars()
+    bars[2] = "<LayoutBreak><subtype>line</subtype></LayoutBreak>" + bars[2]
+    root = _score({1: bars, 2: _bars()})
+    apply_fixes(root, [_fix()])
+    assert len(list(_measure(root, 1, 3).iter("LayoutBreak"))) == 1
+    assert [m for m in range(5, 8) if list(_measure(root, 1, m).iter("LayoutBreak"))] == []
 
 
 def test_a_tie_across_the_barline_it_goes_in_at_refuses():

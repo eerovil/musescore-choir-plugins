@@ -136,10 +136,13 @@ slur or tie with a half outside the copied bars loses that half in the copy. The
 in the clef, key, meter and tempo its first bar is in and the bar after it gets back the ones
 it was in, a signature going in where they differ and one already in force coming out. With
 `verse` (1-based) that line of words moves from the original bars to the copy, as its first
-line, and later lines move up one; without it the copy has no words, for the lyric editor or
-import to fill. A volta in or into the copied bars refuses (an ending is a pass of its own:
-write out the bars before it and leave the ending), and so does a tie across the barline the
-copy goes in at; a slur or volta across it is lengthened by the copy. It counts in file order
+line, and later lines in the copied bars move up one (a line number is the pass a bar is
+sung on, so bars outside the copy keep theirs); a `verse` with no words there refuses. Without
+it the copy has no words, for the lyric editor or import to fill. A volta in or into the copied
+bars refuses (an ending is a pass of its own: write out the bars before it and leave the
+ending), and so do a volta and a tie across the barline the copy goes in at; a volta ending on
+bar `measure` still ends there, and a slur across it is lengthened by the copy. Line and page
+breaks stay with the original bars. It counts in file order
 like `insbar`, as that many bars put in after `measure` (`bar_moves`), and the copied bars
 join bar `measure`'s printed system in the lyric map. Take a repeat that the written-out pass
 replaces off with `unrepeat` (or a jump the original no longer plays), as the page says.

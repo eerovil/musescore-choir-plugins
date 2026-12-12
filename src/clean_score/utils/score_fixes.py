@@ -2719,7 +2719,9 @@ _IN_FORCE = {
     "Tempo": lambda el: (el.findtext("tempo") or "").strip(),
 }
 # What a written-out pass leaves behind: it plays once, straight through.
-_NOT_COPIED = ("startRepeat", "endRepeat", "Jump", "Marker", "RehearsalMark")
+# A line or page break stays with the original bars too: the lyric map puts the copy in the
+# system of the bar it goes after, so a break of its own would print a system the map lacks.
+_NOT_COPIED = ("startRepeat", "endRepeat", "Jump", "Marker", "RehearsalMark", "LayoutBreak")
 
 
 def _leading(measure: etree._Element, tag: str) -> List[etree._Element]:
@@ -2775,11 +2777,14 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
     half in the copy. The copy starts in the clef, key, meter and tempo its first bar is
     in, and the bar after it keeps the ones it was in, a signature being added where they
     differ. ``verse`` (1-based) moves that line of words from the original bars to the
-    copy, where it is the first line, and later lines move up one; without it the copy
-    has no words, for the lyric import to fill. A volta in or into the copied bars
-    refuses (an ending is a pass of its own: write out the bars before it), and so does
-    a tie across the barline the copy goes in at. Spanners across that barline are
-    lengthened by the copy's length, as `insbar` does for one bar.
+    copy, where it is the first line, and later lines in the copied bars move up one; a
+    line number is the pass a bar is sung on, so bars outside the copy keep theirs. A
+    ``verse`` with no words in the copied bars refuses. Without it the copy has no words,
+    for the lyric import to fill. A volta in or into the copied bars refuses (an ending
+    is a pass of its own: write out the bars before it), and so do a volta and a tie
+    across the barline the copy goes in at (the copy would play inside the ending). A
+    volta ending on bar ``after`` still ends there. Other spanners across that barline
+    are lengthened by the copy's length, as `insbar` does for one bar.
     """
     staves = _all_staves(root)
     if not staves:
@@ -2827,6 +2832,9 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
                 end = i + span
                 if not (i < m <= end):
                     continue
+                if end >= len(measures):
+                    raise FixError(f"a {kind.lower()} from bar {i + 1} on staff "
+                                   f"{staff.get('id')} points past the last bar")
                 partner = next(
                     (sp for sp in measures[end].iter("Spanner")
                      if sp.get("type") == kind and id(sp) not in claimed
@@ -2842,6 +2850,10 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
                 if kind == "Tie":
                     raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
                                    f"{staff.get('id')} crosses the barline the copy goes in at")
+                if kind == "Volta":
+                    raise FixError(f"a volta bracket from bar {i + 1} on staff "
+                                   f"{staff.get('id')} runs on past bar {after}, so the copy "
+                                   "would play inside the ending; write out after the ending")
                 lengthen.append((step, partner, span))
     for step, partner, span in lengthen:
         step.text = str(span + count)
@@ -2906,6 +2918,8 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
         for marker, at in carry:
             if at == n:
                 copies[0].find("voice").insert(0, marker)
+    if line is not None and not words:
+        raise FixError(f"verse {verse} has no words in bars {first}-{last}")
     for k in range(count):
         _renumber_meta(root, after + k, inserted=True)
     said = (f"bars {first}-{last} written out after bar {after} on all {len(staves)} staves "
