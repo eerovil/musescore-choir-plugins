@@ -8,6 +8,7 @@ import unicodedata
 import pytest
 
 from src.score_export.tests.test_verses import TWICE, clock, music
+from src.score_export import compare
 from src.sing_song import add_verses, main as sing_song, reline
 from src.song_app import publish, state, switch
 from src.song_app.tests.test_publish import CONFIG
@@ -309,6 +310,126 @@ def test_each_voice_the_site_names_is_kept_and_only_a_missing_one_is_chosen(monk
     parts = [{"name": "Tenori", "voice": "LYSE"}, {"name": "Basso"}, {"name": "Solo", "voice": "REMY"}]
     # a Solo with no clef to go by would stop the run, but the site names its voice
     assert add_verses.sung_by(parts, {}, "score") == [sing_song.HIGH, sing_song.LOW, sing_song.LOW]
+
+
+@pytest.mark.parametrize("site, saved, groups", [
+    # the site's row names no staff: the song's own staff_groups are taken, as its first publish did (#543)
+    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], [["B", "A"]], [["B", "A"]]),
+    # ... and with none saved none are shared, as before: the page pairs nothing by itself
+    ([{"name": "A"}, {"name": "B"}, {"name": "C"}], None, []),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 0}, {"name": "C", "staff": 1}], None, [["A", "B"]]),
+    # a pair is passed upper voice first, as it is drawn
+    ([{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}],
+     [["A", "B"]], [["B", "A"]]),
+    ([{"name": "A", "staff": 0}, {"name": "B", "staff": 1}, {"name": "C", "staff": 2}], [["A", "B"]], []),
+])
+def test_the_staves_are_shared_as_the_site_has_them_else_as_the_song_saved_them(monkeypatch, tmp_path, site,
+                                                                               saved, groups):
+    _build(monkeypatch, tmp_path, site, groups, fold=False, saved=saved)
+
+
+def test_a_folded_score_shares_no_staves_the_site_names_none_of(monkeypatch, tmp_path):
+    # bundle_from reads no staff_groups for a folded score: share none, as before #543
+    monkeypatch.setattr(sing_song, "folded_path", lambda out, slug: "folded.mscx")
+    _build(monkeypatch, tmp_path, [{"name": "A"}, {"name": "B"}], [], fold=True)
+
+
+def _key(tmp_path, parts, groups=None, fold=False):
+    a = type("A", (), {"fold_divisi": fold, "lang_from": None, "allow_silent": False})()
+    data = {"publish": {"staff_groups": groups}} if groups is not None else {}
+    return add_verses.fingerprint(a, str(tmp_path), data, None, [], parts)
+
+
+LEGACY = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+WRITTEN = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "B", "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
+
+
+def test_a_second_run_after_the_switch_wrote_the_staves_finds_its_own_work(tmp_path):
+    # the first run reads a row naming no staff and takes the song's pairing; its switch writes the
+    # manifest's parts, staves named (switch.py), so the second run reads those: the key is the same
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) == _key(tmp_path, WRITTEN, [["A", "B"]])
+    assert _key(tmp_path, WRITTEN, [["A", "B"]]) == _key(tmp_path, WRITTEN)   # the site's rule then
+
+
+def test_another_pairing_before_the_switch_is_another_version(tmp_path):
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY, [["B", "C"]])
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY, [["B", "A"]])   # the other part on top
+    assert _key(tmp_path, LEGACY, [["A", "B"]]) != _key(tmp_path, LEGACY)
+
+
+def test_a_reversed_pair_keeps_its_key_after_the_switch(tmp_path):
+    written = [{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}]
+    assert _key(tmp_path, LEGACY, [["B", "A"]]) == _key(tmp_path, written)
+
+
+def test_a_song_with_no_saved_pairing_keeps_the_key_of_sharing_none(tmp_path):
+    assert _key(tmp_path, LEGACY) == _key(tmp_path, [{"name": n, "staff": i} for i, n in enumerate("ABC")])
+
+
+def test_a_version_sharing_no_staff_keeps_the_key_it_had(tmp_path):
+    alone = [{"name": "A", "staff": 0}, {"name": "B", "staff": 1}]
+    assert _key(tmp_path, alone) == _key(tmp_path, alone, [["A", "B"]])
+    assert _key(tmp_path, LEGACY, fold=True) == _key(tmp_path, LEGACY, [["A", "B"]], fold=True)   # folded: unread
+
+
+def _build(monkeypatch, tmp_path, site, groups, fold, saved=None):
+    given = {}
+
+    def bundle_from(cleaned, data, slug, title, out, folded, names, staff_groups):
+        given.update(names=names, staff_groups=staff_groups)
+        (tmp_path / "score.musicxml").write_bytes(b"<score/>")
+        (tmp_path / "timing.json").write_text("{}")
+        return {"parts": []}, None
+    monkeypatch.setattr(sing_song, "bundle_from", bundle_from)
+    monkeypatch.setattr(publish, "score_parts", lambda cleaned: [p["name"] for p in site])
+    a = type("A", (), {"slug": "laulu", "fold_divisi": fold})()
+    data = {"publish": {"staff_groups": saved}} if saved else {}
+    add_verses.build(a, "c.mscx", data, "Laulu", str(tmp_path), site)
+    assert given == {"names": [p["name"] for p in site], "staff_groups": groups}
+
+
+def _drawn(*names):
+    return ("<score-partwise><part-list>" + "".join(
+        f'<score-part id="P{i}"><part-name>{n}</part-name></score-part>' for i, n in enumerate(names))
+        + "</part-list>" + "".join(f'<part id="P{i}"/>' for i in range(len(names))) + "</score-partwise>").encode()
+
+
+class _Client:
+    def __init__(self, xml):
+        self.files = {"p/score.musicxml": xml, "p/timing.json": b"{}"}
+
+    def get(self, key):
+        return self.files[key]
+
+
+@pytest.mark.parametrize("drawn, taken", [
+    (("A/B", "C"), True),
+    (("A/C", "B"), False),     # as many staves, other parts on them: B and C's notes are not relabelled
+    (("A", "B", "C"), False),
+    (("B/A", "C"), False),     # the upper voice is another part
+])
+def test_a_live_row_naming_no_staff_takes_the_new_staves_only_where_the_score_draws_them(drawn, taken):
+    row = {"prefix": "p/", "parts": [{"name": "A", "sung": True}, {"name": "B", "sung": True}, {"name": "C"}]}
+    live = add_verses.on_site(_Client(_drawn(*drawn)), row, WRITTEN)
+    if taken:
+        assert live["parts"] == [{"name": "A", "sung": True, "staff": 0, "voices": [1]},
+                                 {"name": "B", "sung": True, "staff": 0, "voices": [2]}, {"name": "C", "staff": 1}]
+    else:
+        assert live["parts"] == row["parts"]
+
+
+def test_a_reversed_pair_is_borrowed_upper_voice_first():
+    layout = [{"name": "A", "staff": 0, "voices": [2]}, {"name": "B", "staff": 0, "voices": [1]}, {"name": "C", "staff": 1}]
+    row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}, {"name": "C"}]}
+    assert add_verses.on_site(_Client(_drawn("B/A", "C")), row, layout)["parts"] == layout
+    assert add_verses.on_site(_Client(_drawn("A/B", "C")), row, layout)["parts"] == row["parts"]
+
+
+def test_back_compares_an_earlier_score_with_other_shared_staves_by_its_own_row():
+    # --back: the current version shares A+C, the earlier one A/B; the earlier row is left as it is
+    now = [{"name": "A", "staff": 0, "voices": [1]}, {"name": "C", "staff": 0, "voices": [2]}, {"name": "B", "staff": 1}]
+    row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}, {"name": "C"}]}
+    assert add_verses.on_site(_Client(_drawn("A/B", "C")), row, now)["parts"] == row["parts"]
 
 
 @pytest.mark.parametrize("args", [(), ("--dry-run",)])
@@ -632,3 +753,141 @@ def test_form_needs_new_bars_and_its_shape(world):
 def test_the_scores_own_order_is_named_as_find_names_a_sung_one():
     assert reline.straight(clock(0, 1, 2)["points"]) == "1-3"
     assert reline.straight(TWICE["points"]) == "1-5"    # with its own repeats: bars in play order
+
+
+# ---------------------------------------------------------------------------
+# A song on one shared staff whose site row names no staff (#543)
+# ---------------------------------------------------------------------------
+DUO = [{"name": n, "file": f"parts/{i}-{n}.mp3", "sung": True, "voice": "REMY"} for i, n in ((1, "A"), (2, "B"))]
+# B sings the upper voice: the pair is saved lower part last, as ["B", "A"]
+LAYOUT = {"A": {"staff": 0, "voices": [2]}, "B": {"staff": 0, "voices": [1]}}
+
+
+def shared(upper="CDE", lower="ABA", words=1):
+    """One staff labelled "B/A": B's notes in voice 1, A's in voice 2, an octave apart."""
+    def note(step, octave, voice):
+        return (f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>4</duration>"
+                f"<voice>{voice}</voice>" + "".join(f'<lyric number="{n + 1}"><text>la</text></lyric>'
+                                                     for n in range(words)) + "</note>")
+    bars = "".join(f'<measure number="{i + 1}"><attributes><divisions>1</divisions></attributes>'
+                   + note(u, 4, 1) + "<backup><duration>4</duration></backup>" + note(d, 3, 2) + "</measure>"
+                   for i, (u, d) in enumerate(zip(upper, lower)))
+    return (f"<score-partwise><part-list><score-part id='P1'><part-name>B/A</part-name></score-part></part-list>"
+            f"<part id='P1'>{bars}</part></score-partwise>").encode()
+
+
+def duo_score(lines):
+    bar = "<Measure><voice><Chord>" + "".join(
+        f"<Lyrics><no>{n}</no><text>la</text></Lyrics>" for n in range(lines)) + "</Chord></voice></Measure>"
+    one = "<Measure><voice><Chord><Lyrics><text>la</text></Lyrics></Chord></voice></Measure>"
+    staves = "".join(f"<Staff id='{i}'>{bar}{bar}{one}</Staff>" for i in (1, 2))
+    return (f"<museScore><Score><Part><Staff id='1'/><trackName>A</trackName></Part>"
+            f"<Part><Staff id='2'/><trackName>B</trackName></Part>{staves}</Score></museScore>")
+
+
+class Duo(World):
+    def __init__(self, tmp_path, monkeypatch):
+        super().__init__(tmp_path, monkeypatch)
+        self.new = {"xml": shared(words=2), "timing": TWICE}
+        self.cleaned.write_text(duo_score(2))
+        path = tmp_path / "songs" / "laulu" / ".song.json"
+        data = json.loads(path.read_text())
+        data["publish"]["staff_groups"] = [["B", "A"]]
+        path.write_text(json.dumps(data))
+        self.groups = []
+
+    def live(self, choir, prefix, xml=None, timing=ONCE):
+        super().live(choir, prefix, xml or shared(), timing)
+        self.site.db.execute("UPDATE songs SET parts = ? WHERE choir = ?", [json.dumps(DUO), choir])
+        self.site.db.commit()
+        del self.site.objects[prefix + "parts/1-T1.mp3"]     # the earlier version's own two parts
+        for part in DUO:
+            self.site.objects[prefix + part["file"]] = b"old voice"
+        self.site.objects[prefix + "manifest.json"] = json.dumps({"version": "old", "parts": DUO}).encode()
+
+    def build(self, cleaned, data, slug, title, out, folded, names, staff_groups):
+        self.groups.append(staff_groups)
+        manifest, groups = super().build(cleaned, data, slug, title, out, folded, names, staff_groups)
+        for part in manifest["parts"]:     # as publish draws the pair it was given
+            part.update(LAYOUT[part["name"]])
+        return manifest, groups
+
+    def sing(self, a, run_record, manifest, cleaned, out, work, voices, lang, groups, pronounce):
+        self.sung += 1
+        os.makedirs(os.path.join(out, "parts"), exist_ok=True)
+        for i, part in enumerate(manifest["parts"], 1):
+            with open(os.path.join(out, "parts", f"{i}-{part['name']}.mp3"), "wb") as f:
+                f.write(b"new voice")
+        manifest["sung"] = True
+
+
+@pytest.fixture
+def duo(tmp_path, monkeypatch):
+    return Duo(tmp_path, monkeypatch)
+
+
+def test_a_shared_staff_from_the_songs_settings_is_sung_once_and_a_second_run_finds_its_work(duo, capsys):
+    duo.run()
+    live = duo.site.prefixes()["jm"]
+    parts = json.loads(duo.site.db.execute("SELECT parts FROM songs").fetchone()[0])
+    assert duo.groups == [[["B", "A"]]] and [{k: p.get(k) for k in ("staff", "voices")} for p in parts] == [
+        LAYOUT["A"], LAYOUT["B"]]      # the row now names the pair
+    duo.run()
+    assert duo.site.prefixes()["jm"] == live and duo.sung == 1 and "nothing to do" in capsys.readouterr().out
+    # --back still goes to the version the first run replaced
+    assert switch.made_by(world_client(duo), "jm", "laulu", live)["lists"]["jm"]["old"]["prefix"] == OLD
+
+
+def world_client(world):
+    return publish.Cloudflare(CONFIG, world.site)
+
+
+@pytest.mark.parametrize("upper, lower, asked", [
+    ("CDE", "ABA", None),                 # the same notes: nothing asked
+    ("CDE", "GBA", "A, bars 1: other notes"),     # only the lower voice changed: only A is asked about
+    ("CFE", "ABA", "B, bars 2: other notes"),
+])
+def test_notes_on_a_shared_staff_are_told_apart_by_voice(duo, capsys, upper, lower, asked):
+    duo.new["xml"] = shared(upper, lower, words=2)
+    duo.run("--dry-run")
+    said = capsys.readouterr().out
+    if asked is None:
+        assert "the notes:" not in said
+    else:
+        notes = said.split("the notes:")[1].split("\n")[0]
+        assert asked in notes and notes.count("other notes") == 1
+
+
+def test_back_compares_the_shared_staff_by_voice_too():
+    old_row = {"prefix": "p/", "parts": [{"name": "A"}, {"name": "B"}]}
+    now = {"musicxml": shared("CDE", "GBA"), "timing": ONCE,
+           "parts": [{"name": n, **LAYOUT[n]} for n in ("A", "B")]}
+    client = _Client(shared())
+    client.files["p/timing.json"] = json.dumps(ONCE).encode()
+    was = add_verses.on_site(client, old_row, now["parts"])
+    _, other, _ = compare.differences(now, was)
+    assert len(other) == 1 and other[0].startswith("A, bars 1")
+
+
+@pytest.mark.parametrize("lower, asked", [("ABA", False), ("GBA", True)])
+def test_back_with_a_later_recording_compares_the_shared_staff_by_voice(duo, capsys, lower, asked):
+    """--back itself, not only on_site: the earlier row names no staff, so it takes the shared staff
+    from the version it replaces; the same notes ask nothing, one changed voice asks about the
+    recording made since (#543)."""
+    duo.new["xml"] = shared("CDE", lower, words=2)
+    if asked:
+        duo.stops()                                           # the changed voice is asked about first
+    duo.run("--asked")
+    duo.recording("syksy", ONCE, content="bb", song_prefix=duo.site.prefixes()["jm"])   # its rounds fit
+    capsys.readouterr()
+    if asked:
+        assert duo.stops("--back") == add_verses.EXIT_ASK
+        said = capsys.readouterr().out
+        assert "ASK: jm, syksy: the notes changed. Does it still sing with the earlier score?" in said
+        duo.run("--back", "--asked")
+    else:
+        duo.run("--back")
+        assert "the notes changed" not in capsys.readouterr().out
+    live = duo.site.prefixes()["jm"]
+    assert duo.site.objects[live + "parts/1-A.mp3"] == b"old voice"
+    assert set(duo.site.lined_up().values()) == {live}

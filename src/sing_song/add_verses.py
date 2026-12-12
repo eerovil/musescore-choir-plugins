@@ -40,6 +40,8 @@ import tempfile
 import time
 import unicodedata
 
+from lxml import etree
+
 from src.score_export import compare, verses
 from src.recordings import private
 from src.sing_song import language_check, main as sing_song, progress
@@ -76,10 +78,35 @@ def one_song(rows):
     return next(iter(rows.values()))["parts"]
 
 
-def on_site(client, row):
-    """A live version as compare.differences() takes it."""
-    return {"musicxml": client.get(row["prefix"] + "score.musicxml"),
-            "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": row["parts"]}
+def on_site(client, row, layout=()):
+    """A live version as compare.differences() takes it. A row that does not say which staff each
+    part is on (one published before the site's parts kept it) takes the staves from `layout`, the
+    new version's parts, when its score draws the very same staves: each staff named by its parts
+    joined with "/", as a shared staff is exported (#543). Otherwise the row is taken as it is."""
+    musicxml = client.get(row["prefix"] + "score.musicxml")
+    parts = row["parts"]
+    if not any("staff" in p for p in parts) and _same_staves(musicxml, layout):
+        where = {p["name"]: {k: p[k] for k in ("staff", "voices") if k in p} for p in layout}
+        parts = [{**p, **where.get(p["name"], {})} for p in parts]
+    return {"musicxml": musicxml, "timing": json.loads(client.get(row["prefix"] + "timing.json")), "parts": parts}
+
+
+def _by_staff(parts):
+    """{staff: its parts' names, upper voice first}: the order a shared staff is labelled in
+    (score.merge_staves gives the upper part the odd voices)."""
+    names = {}
+    for p in sorted((p for p in parts if "staff" in p), key=lambda p: min(p.get("voices") or [0])):
+        names.setdefault(p["staff"], []).append(p["name"])
+    return names
+
+
+def _same_staves(musicxml, layout):
+    """Whether this score's staves are the ones `layout` puts its parts on, staff by staff."""
+    if not layout or not all("staff" in p for p in layout):
+        return False
+    names = _by_staff(layout)
+    drawn = [n or "" for n in etree.fromstring(musicxml).xpath("part-list/score-part/part-name/text()")]
+    return sorted(names) == list(range(len(names))) and drawn == ["/".join(names[i]) for i in sorted(names)]
 
 
 # ---------------------------------------------------------------------------
@@ -118,9 +145,24 @@ def freeze_words(pronounce, folder):
                 SONG_PRONOUNCE=os.path.join(folder, song_places.FILE)), copies
 
 
-def fingerprint(a, folder, data, version, words):
+def shared_groups(a, parts, data):
+    """The staves the new version shares, upper part first, as build() passes them: the site's when
+    its parts name them; else the song's own staff_groups, and none when it saved none (as before
+    #543: the page does not pair them by itself); and none for a folded score."""
+    if any("staff" in p for p in parts):
+        groups = list(_by_staff(parts).values())
+    elif a.fold_divisi:
+        return []
+    else:
+        groups = (data.get("publish") or {}).get("staff_groups") or []
+    return [list(g) for g in groups if len(g) > 1]
+
+
+def fingerprint(a, folder, data, version, words, parts):
     """Names everything a version is made from, so that a second run knows its own work.
-    `words` are the choirs' files of readings."""
+    `words` are the choirs' files of readings; `parts` the site's. The shared staves are named
+    alike whether they came from the song's settings (a row naming no staff) or from the row the
+    switch then wrote, so a second run of the same score still finds its own work (#543)."""
     digest = hashlib.sha256()
     for path in [os.path.join(folder, n) for n in ("cleaned.mscx", language_check.FILE, song_places.FILE)] + words:
         digest.update((state.file_fingerprint(path) or "none").encode())
@@ -128,15 +170,16 @@ def fingerprint(a, folder, data, version, words):
     digest.update(json.dumps([version, a.fold_divisi, a.lang_from, a.allow_silent, settings.get("gradual"),
                               [s.get(k) for s in (settings, record) for k in ("bpm", "tempo_changes")]],
                              sort_keys=True).encode())
+    groups = sorted(shared_groups(a, parts, data))
+    if groups:
+        # none shared adds nothing, so that the key of such a version stays as it was
+        digest.update(json.dumps(["staff_groups", groups]).encode())
     return digest.hexdigest()
 
 
 def build(a, cleaned, data, title, out, parts):
-    """The new version's bundle in `out`, with the parts as the site has them."""
-    staves = {}
-    for part in parts:
-        if "staff" in part:
-            staves.setdefault(part["staff"], []).append(part["name"])
+    """The new version's bundle in `out`, with the parts and shared staves as the site has them; for
+    a row that names no staff, as the song's settings save them (shared_groups, #543)."""
     folded = sing_song.folded_path(out, a.slug) if a.fold_divisi else None
     count = len(publish.score_parts(cleaned))
     if not folded and count != len(parts):
@@ -144,7 +187,7 @@ def build(a, cleaned, data, title, out, parts):
                  + (": if it was sung with its divisi lines folded, add --fold-divisi" if count > len(parts) else ""))
     manifest, groups = sing_song.bundle_from(
         cleaned, data, a.slug, title, out, folded, names=[p["name"] for p in parts],
-        staff_groups=[names for names in staves.values() if len(names) > 1])
+        staff_groups=shared_groups(a, parts, data))
     with open(os.path.join(out, "score.musicxml"), "rb") as f:
         musicxml = f.read()
     with open(os.path.join(out, "timing.json"), encoding="utf-8") as f:
@@ -313,7 +356,7 @@ def made_from(a, run_record, client, out, folder):
     pronounce = sing_song.pronounce_env(a.slug, list(rows))
     cleaned, data = freeze(a.slug, folder)
     pronounce, words = freeze_words(pronounce, folder)
-    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words)
+    key = fingerprint(a, folder, data, run_record.record["version"] if is_sung else None, words, parts)
     made = [switch.made_by(client, choir, a.slug, row["prefix"]) for choir, row in rows.items()]
     if all(op and op["input"] == key for op in made):
         log(f"nothing to do: {', '.join(rows)} already {'has' if len(rows) == 1 else 'have'} "
@@ -328,7 +371,7 @@ def made_from(a, run_record, client, out, folder):
     voices = sung_by(parts, data, folded or cleaned) if is_sung else []
     wrong, live, changed = [], {}, {}
     for choir, row in rows.items():
-        live[choir] = on_site(client, row)
+        live[choir] = on_site(client, row, new["parts"])
         stops, other, notes = compare.differences(live[choir], new)
         if a.new_bars and stops and stops[0].startswith(compare.OTHER_BARS):
             # another bar count is what --new-bars is for: every recording is lined up with it again.
@@ -484,10 +527,11 @@ def back(a, run_record, client, out):
             # what came along from the earlier version goes back to it as it is
             later = [r for r in found if r["choir"] == choir and switch.cut(r) not in made[choir]["recordings"]]
             if later:
-                was = on_site(client, row)
+                now = on_site(client, rows[choir])
+                was = on_site(client, row, now["parts"])
                 lines = {bar for bar, n in compare.word_numbers(was["musicxml"]).items() if n > 1}
                 doubted = questions(client, later, was["timing"], lines)
-                stops, other, _ = compare.differences(on_site(client, rows[choir]), was)
+                stops, other, _ = compare.differences(now, was)
                 if stops or other:
                     # made against other notes: whether it sings with the earlier ones only a listen tells
                     doubted += [{**switch.cut(r), "name": r["name"], "doubts": ["the notes changed"],

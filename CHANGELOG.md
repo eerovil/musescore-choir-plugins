@@ -7,6 +7,9 @@ developers are listed under *Behind the scenes*.
 
 ## Unreleased
 
+- **Publish**: `add_verses.py` keeps a song's shared staves when the site's record of its parts does not say which
+  staff each part is on: it takes them from the song's own settings, as the first publish did, and compares the notes
+  part by part rightly. (#543)
 - **Fixes**: a `timesig` fix may give `len`, so a last bar printed shorter or longer than its meter keeps its length
   under the printed signature (a 3/2 bar five quarters long that completes the pickup). (#539)
 - **Recordings**: `fine.py` no longer slides a bar line inside a chord that carries over it (a tied or repeated chord):
