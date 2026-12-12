@@ -341,6 +341,15 @@ class EndToEnd(unittest.TestCase):
         t = {}
         run([silence(1), sung(2.0)], 1, keep=t)
         self.assertLessEqual(t["check"]["sung"][1], t["duration"])
+        # nor rounded back past a cut of fractional length (8.936 s: two decimals would give 8.94),
+        # found or given, and the record given back is taken again
+        parts = [silence(1), sung(2.0)[:-int(0.064 * SR)]]
+        for extra in ((), ("--sung-to", "9.0")):
+            t = {}
+            run(parts, 1, extra=extra, keep=t)
+            self.assertEqual(t["duration"], 8.936)
+            self.assertLessEqual(t["check"]["sung"][1], t["duration"])
+            run(parts, 1, extra=("--sung-to", str(t["check"]["sung"][1])))
 
     def test_part_of_the_song_repeated(self):
         """Bars 3-4 sung again (#344): --form lines the score up in that order, each bar

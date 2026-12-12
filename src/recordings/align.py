@@ -1265,7 +1265,7 @@ def main() -> None:
     out = {"version": 1, "measures": timing["measures"], "duration": round(duration, 3), "points": points,
            "song_prefix": a.song_prefix,
            "check": {"cost": round(cost_sum / cost_frames, 4), "transpose": transpose,
-                     "sung": [round(sung_from, 2), round(sung_to, 2)], "verses": a.verses, "form": a.form,
+                     "sung": [round(sung_from, 2), min(round(sung_to, 2), round(duration, 3))], "verses": a.verses, "form": a.form,
                      "bar_lengths": [round(float(x), 2) for x in lengths], "said": said,
                      **({"given_bars": True} if a.bars else {})}}
     if not a.no_audio and not a.published_cut:
