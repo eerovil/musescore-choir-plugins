@@ -218,3 +218,19 @@ def test_note_starts_weigh_more_where_the_choir_comes_back_after_a_breath():
     back = fine.comeback(loud)
     assert back[105:110].all() and not back[:100].any()  # just after the breath
     assert not back[111:].any()  # not once it is long past, nor after the small dip
+
+
+def test_where_the_choir_comes_back_a_note_start_pulls_and_a_missing_one_pushes_comeback_times_as_hard(song, choir, monkeypatch):
+    """The comeback frames reach the search: there each chord's note start weight, heard (+) or not (-), is 1 + COMEBACK times as large."""
+    seen, path = [], fine.path
+    def spy(fit, rest, strike, *rest_):
+        seen.append(strike.copy()); return path(fit, rest, strike, *rest_)
+    monkeypatch.setattr(fine, "path", spy)
+    def run(back):
+        monkeypatch.setattr(fine, "comeback", lambda loud: back(len(loud))); seen.clear()
+        fine.fine(song, row(TRUE[:8], 29.5, key=2), choir(tune(TRUE), 2), "W"); return seen[0]
+    plain = run(np.zeros)
+    def some(n): b = np.zeros(n); b[::3] = 1; return b
+    weighed = run(some); on = some(plain.shape[1]) > 0
+    assert (plain[:, on] > 0).any() and (plain[:, on] < 0).any()  # both signs are there to be weighed
+    assert weighed[:, on] == pytest.approx(plain[:, on] * (1 + fine.COMEBACK)) and weighed[:, ~on] == pytest.approx(plain[:, ~on])
