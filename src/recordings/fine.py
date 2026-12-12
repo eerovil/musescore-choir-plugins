@@ -30,6 +30,8 @@ SILENT = 3.0  # a frame of silence where a note should sound
 STRIKE = 0.15  # weight of the note starts the model hears
 REPEAT, SHORT, BEFORE = 1.0, 0.3, 0.5  # a chord shorter than SHORT (s) whose notes were sounding in the BEFORE s before it shows only by
 # its start: there the note starts weigh up to 1 + REPEAT times as much, by the share of its struck notes that were sounding
+COMEBACK = 2.0  # right after a breath or a pause a heard note start weighs 1 + this as much: the line is where the choir comes back in
+DIP, RISE, BACK = 15.0, 6.0, 0.3  # a breath or a pause: in the BACK s before, the sound fell DIP dB under the loudest within a second, and has risen RISE dB since
 UNHEARD = 0.5  # a printed note never heard this strongly near its place is left out: a voice may be missing
 PACES = np.exp(np.arange(-12, 13) * .09)  # how many times the printed length a chord may take: a third to three
 
@@ -144,10 +146,18 @@ def repeated(R, struck, long):
     return out
 
 
-def once(heard, starts, quiet, score, *layouts):
+def comeback(loud):
+    """For each frame of loudness (dB): 1 where the sound comes back after a breath or a pause, else 0."""
+    n = len(loud); w, b = int(FPS), max(int(BACK * FPS), 1)
+    low = np.lib.stride_tricks.sliding_window_view(np.pad(loud, (b, 0), "edge"), b + 1).min(1)
+    top = np.lib.stride_tricks.sliding_window_view(np.pad(loud, (w, w), "edge"), 2 * w + 1).max(1)
+    return ((low <= top - DIP) & (loud >= low + RISE)).astype(float)[:n]
+
+
+def once(heard, starts, quiet, score, *layouts, back=None):
     """The chords placed once round where layouts[0] has them (seconds, the end last): (starts and the end, paces, how well
     each chord fits each frame).
-    Another layout only says where else a chord's notes may be heard."""
+    Another layout only says where else a chord's notes may be heard; back: comeback() of the recording, if known."""
     R, struck, long, bar, _ = score; n = len(heard); odds = lambda p: np.log(np.clip(p, 1e-3, .999) / (1 - np.clip(p, 1e-3, .999)))
     on = R.sum(1); L = odds(heard).astype(np.float64); others = 1 - R; R = R.copy()
     for k in np.flatnonzero(on > 1):
@@ -163,6 +173,7 @@ def once(heard, starts, quiet, score, *layouts):
     o = np.pad(starts, ((1, 1), (0, 0))); o = odds(np.max([o[:-2], o[1:-1], o[2:]], 0)); o -= o.mean(0)
     strike = STRIKE * (struck @ o.T) / np.maximum(struck.sum(1), 1)[:, None]
     strike *= (1 + REPEAT * repeated(R, struck, long))[:, None]
+    if back is not None: strike *= 1 + COMEBACK * back[None, :strike.shape[1]]  # a choir coming back in after a breath starts a bar or a phrase
     z = np.flatnonzero(sung)[-1]; new = np.append(np.diff(bar) > 0, True); K = len(R)
     hold, held, stop = np.full(K, HOLD), np.full(K, HELD), np.where(new, STOP, STOP + INSIDE)
     at = np.clip(np.round(layouts[0] * FPS).astype(np.int64), 0, n); hold[z] *= LAST; held[z] *= LAST; rest = rest - STOPPED
@@ -225,10 +236,10 @@ def settle(folder, row, y, weights, fill):
         new = np.flatnonzero(np.append(True, np.diff(bar) > 0)); T = lines[a:z + 1] - cut
         heard, starts = ear.notes(weights, y, k=POOL, pitch=pitch(y, folder, order[a:z], T, row["key"]), starts=True)
         loud = np.convolve(ear.pool(y * y, HOP * POOL // 2), np.ones(4) / 4, "same")[1::2]; loud = 10 * np.log10(np.append(loud, np.zeros(len(heard)))[:len(heard)] + 1e-10)
-        quiet = loud < np.percentile(loud, 90) - 30; layout = lambda T: np.append(T[bar] + into * (T[bar + 1] - T[bar]), T[-1]); was = []
+        quiet = loud < np.percentile(loud, 90) - 30; back = comeback(loud); layout = lambda T: np.append(T[bar] + into * (T[bar + 1] - T[bar]), T[-1]); was = []
         for i in range(ROUNDS):
             was.append(layout(T))
-            t, p, sound = once(heard[:, LOW:HIGH], starts[:, LOW:HIGH], quiet, score, *(was[-1:] if i < 3 else was[:-3:-1]))  # two layouts that keep swapping are weighed on the same notes
+            t, p, sound = once(heard[:, LOW:HIGH], starts[:, LOW:HIGH], quiet, score, *(was[-1:] if i < 3 else was[:-3:-1]), back=back)  # two layouts that keep swapping are weighed on the same notes
             new_T = np.append(t[new], t[-1]); new_T[0] -= into[0] * (at[order[a] + 1] - at[order[a]]) * p[0]  # the first bar's line, when it begins with a rest
             done = np.abs(new_T - T).max() < STILL; T = new_T
             if done: break
