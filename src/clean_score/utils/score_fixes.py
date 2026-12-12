@@ -2516,14 +2516,14 @@ def _from_per_staff(expect, staves) -> List[List[str]]:
     return per_staff
 
 
-def _spanners_across(staves, after: int, volta_across_ok: bool):
+def _spanners_across(staves, after: int, across_ok: bool):
     """The spanners reaching across the barline after bar ``after``, before bars go in there.
 
     Returns ``(lengthen, carry)``: ``lengthen`` the ``(step, partner end marker or None,
     span)`` of each slur or volta to lengthen by the bars put in, ``carry`` the ``(end
     marker, staff index)`` of each volta that ends on that barline, whose end marker moves
     into the first new bar so it keeps its length. A tie across it refuses (a tie cannot
-    jump a bar), and so does a volta when ``volta_across_ok`` is false.
+    jump a bar), and so does every other spanner across it when ``across_ok`` is false.
     """
     m = after  # 0-based index of the first bar put in
     lengthen = []
@@ -2559,10 +2559,11 @@ def _spanners_across(staves, after: int, volta_across_ok: bool):
                 if kind == "Tie":
                     raise FixError(f"a tie from bar {i + 1} to bar {end + 1} on staff "
                                    f"{staff.get('id')} crosses the barline after bar {after}")
-                if kind == "Volta" and not volta_across_ok:
-                    raise FixError(f"a volta bracket from bar {i + 1} on staff "
-                                   f"{staff.get('id')} runs on past bar {after}, so the copy "
-                                   "would play inside the ending; write out after the ending")
+                if not across_ok:
+                    what = "volta bracket" if kind == "Volta" else (kind or "spanner").lower()
+                    raise FixError(f"a {what} from bar {i + 1} on staff {staff.get('id')} "
+                                   f"runs on past bar {after}, so the copy would land inside "
+                                   "it; write out where nothing crosses that barline")
                 lengthen.append((step, partner, span))
     return lengthen, carry
 
@@ -2606,7 +2607,7 @@ def _insert_bar(root: etree._Element, after: int, expect) -> str:
         if found != want:
             raise FixError(f"staff {staff.get('id')} bar {after} reads {found} now, but the "
                            f"fix was recorded against {want}")
-    lengthen, carry = _spanners_across(staves, after, volta_across_ok=True)
+    lengthen, carry = _spanners_across(staves, after, across_ok=True)
     _lengthen(lengthen, 1)
     for n, staff in enumerate(staves):
         # The signature as written (4/4, not 1/1), as MuseScore writes a bar rest.
@@ -2877,10 +2878,9 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
     line number is the pass a bar is sung on, so bars outside the copy keep theirs. A
     ``verse`` with no words in the copied bars refuses. Without it the copy has no words,
     for the lyric import to fill. A volta in or into the copied bars refuses (an ending
-    is a pass of its own: write out the bars before it), and so do a volta and a tie
-    across the barline the copy goes in at (the copy would play inside the ending). A
-    volta ending on bar ``after`` still ends there. Other spanners across that barline
-    are lengthened by the copy's length, as `insbar` does for one bar.
+    is a pass of its own: write out the bars before it), and so does any slur, tie or
+    volta across the barline the copy goes in at (the copy would land inside it). A
+    volta ending on bar ``after`` still ends there.
     """
     staves = _all_staves(root)
     if not staves:
@@ -2919,8 +2919,7 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
         raise FixError(f"verse {verse} has no words in bars {first}-{last}")
     # Look first, change after, as `insbar` does.
     signatures = [_signature_plan(root, staff, first, last, after) for staff in staves]
-    lengthen, carry = _spanners_across(staves, after, volta_across_ok=False)
-    _lengthen(lengthen, count)
+    _, carry = _spanners_across(staves, after, across_ok=False)
     dropped = 0
     words = 0
     for n, staff in enumerate(staves):
@@ -2983,8 +2982,6 @@ def _write_out(root: etree._Element, first: int, last: int, after: int, expect,
         said += f"; verse {verse}'s words moved to the copy ({words} syllables)"
     if dropped:
         said += f"; {dropped} slur or tie half reaching out of the copy left off"
-    if lengthen:
-        said += f"; {len(lengthen)} spanner(s) across the barline lengthened"
     return said
 
 

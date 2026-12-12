@@ -255,10 +255,16 @@ VOLTA = ('<Spanner type="Volta"><Volta><beginText>1</beginText><endings>1</endin
 
 def _bar_two_after_three(volta_bars):
     """A volta from bar 3 over `volta_bars` bars, and bar 2 written out after bar 3."""
-    bars = _bars()
+    def unslurred():
+        # Without the slur over bars 2-4, which crosses the same barline and refuses too.
+        bars = _bars()
+        bars[1] = bars[1].replace(_out("Slur", 2), "")
+        bars[3] = bars[3].replace(_in("Slur", 2), "")
+        return bars
+    bars = unslurred()
     bars[2] = VOLTA.format(volta_bars) + bars[2]
     bars[2 + volta_bars] = _in("Volta", volta_bars) + bars[2 + volta_bars]
-    root = _score({1: bars, 2: _bars()})
+    root = _score({1: bars, 2: unslurred()})
     fix = _fix(first=2, last=2, measure=3, **{"from": ["half:64", "half:65"]})
     return root, fix
 
@@ -333,16 +339,16 @@ def test_a_tie_across_the_barline_it_goes_in_at_refuses():
         apply_fixes(root, [_fix()])
 
 
-def test_a_slur_across_the_barline_is_lengthened_by_the_copy():
+def test_a_slur_across_the_barline_it_goes_in_at_refuses():
+    """The owner chose to refuse rather than lengthen it (mechanism check on #537)."""
     bars = _bars()
     bars[3] = _chord("half", 67, _in("Slur", 2)) + _chord("half", 65, _out("Slur", 1))
     bars[4] = _chord("half", 65, _in("Slur", 1)) + _chord("half", 60)
     root = _score({1: bars, 2: _bars()})
-    apply_fixes(root, [_fix()])
-    start = _measure(root, 1, 4).findall(".//Spanner[@type='Slur']/next/location/measures")
-    assert [m.text for m in start] == ["4"]
-    end = _measure(root, 1, 8).findall(".//Spanner[@type='Slur']/prev/location/measures")
-    assert [m.text for m in end] == ["-4"]
+    before = etree.tostring(root)
+    with pytest.raises(FixError, match="a slur from bar 4 on staff 1 runs on past bar 4"):
+        apply_fixes(root, [_fix()])
+    assert etree.tostring(root) == before
 
 
 def test_later_fixes_count_the_copied_bars(root):

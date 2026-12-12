@@ -142,8 +142,8 @@ line, and later lines in the copied bars move up one (a line number is the pass 
 sung on, so bars outside the copy keep theirs); a `verse` with no words there refuses. Without
 it the copy has no words, for the lyric editor or import to fill. A volta in or into the copied
 bars refuses (an ending is a pass of its own: write out the bars before it and leave the
-ending), and so do a volta and a tie across the barline the copy goes in at; a volta ending on
-bar `measure` still ends there, and a slur across it is lengthened by the copy. Line and page
+ending), and so does any slur, tie or volta across the barline the copy goes in at (take a slur
+off with `unslur` first, or write out elsewhere); a volta ending on bar `measure` still ends there. Line and page
 breaks stay with the original bars, except one on bar `measure`: it moves to the copy's last
 bar, which joins that bar's system (as an `insbar` bar does), and the previews cut there too. It counts in file order
 like `insbar`, as that many bars put in after `measure` (`bar_moves`), and the copied bars
