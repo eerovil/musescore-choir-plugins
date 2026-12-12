@@ -9,6 +9,9 @@ developers are listed under *Behind the scenes*.
 
 - **Recordings**: `align.py --sung-to` takes a singing end up to one 0.1 s frame past the cut as the cut's end, so
   `add_verses.py --new-bars` lines up a recording whose old line-up recorded such an end (#540).
+- **Fixes**: a `writeout` entry in a song's `fixes.json` copies a span of bars in as a pass of its own, for a later
+  verse the page prints with its own rhythm or notes; later fixes give the copy the page's notes, and a re-clean
+  rebuilds it. (#536)
 - **Recordings**: `fine.py` trusts a heard note start more right after the choir breathes or pauses, so a bar line
   lands where the choir comes back in rather than a little after it. (#538)
 - **Recordings**: `find.py` adds a bar it thinks the choir sang between two others only where the choir really sings
